@@ -8,8 +8,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import dev.aarso.crashrecovery.CrashRecovery
-import dev.aarso.crashrecovery.CrashRecoveryStyle
+import com.asystemofcells.crashrecovery.CrashRecovery
+import com.asystemofcells.crashrecovery.CrashRecoveryStyle
 import io.github.mbaliga.fylz.backup.BackupScheduler
 import io.github.mbaliga.fylz.openwith.IncomingFiles
 import io.github.mbaliga.fylz.ui.FylzAppShell

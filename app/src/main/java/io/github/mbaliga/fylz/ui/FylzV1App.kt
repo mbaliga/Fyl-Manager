@@ -182,9 +182,9 @@ import androidx.compose.material.icons.outlined.Close
 import io.github.mbaliga.fylz.browse.entryStops
 import androidx.compose.runtime.produceState
 import androidx.compose.material.icons.outlined.Menu
-import dev.aarso.cellshell.OpenPark
-import dev.aarso.cellshell.RoomEdge
-import dev.aarso.cellshell.openParkDistance
+import com.asystemofcells.cellshell.OpenPark
+import com.asystemofcells.cellshell.RoomEdge
+import com.asystemofcells.cellshell.openParkDistance
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -209,12 +209,12 @@ import io.github.mbaliga.fylz.ui.places.CommonPlace
 import io.github.mbaliga.fylz.ui.places.CommonPlaces
 import io.github.mbaliga.fylz.ui.places.PlaceKind
 import io.github.mbaliga.fylz.ui.tree.FileTreeRoom
-import dev.aarso.cellshell.EdgeTimelineScrubber
-import dev.aarso.cellshell.ShakeToRefresh
-import dev.aarso.cellshell.SpatialShell
-import dev.aarso.cellshell.WheelItem
-import dev.aarso.cellshell.WordWheelRail
-import dev.aarso.cellshell.rememberSpatialController
+import com.asystemofcells.cellshell.EdgeTimelineScrubber
+import com.asystemofcells.cellshell.ShakeToRefresh
+import com.asystemofcells.cellshell.SpatialShell
+import com.asystemofcells.cellshell.WheelItem
+import com.asystemofcells.cellshell.WordWheelRail
+import com.asystemofcells.cellshell.rememberSpatialController
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontWeight
 

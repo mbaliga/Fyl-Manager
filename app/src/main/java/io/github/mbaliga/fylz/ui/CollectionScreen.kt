@@ -37,7 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.aarso.cellshell.ScrubberStop
+import com.asystemofcells.cellshell.ScrubberStop
 import io.github.mbaliga.fylz.browse.ItemGesture
 import io.github.mbaliga.fylz.model.FileEntry
 import io.github.mbaliga.fylz.search.SearchHit

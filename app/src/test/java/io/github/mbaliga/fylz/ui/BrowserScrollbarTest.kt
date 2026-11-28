@@ -1,6 +1,6 @@
 package io.github.mbaliga.fylz.ui
 
-import dev.aarso.cellshell.ScrubberStop
+import com.asystemofcells.cellshell.ScrubberStop
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

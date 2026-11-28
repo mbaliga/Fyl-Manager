@@ -1,6 +1,6 @@
 package io.github.mbaliga.fylz.browse
 
-import dev.aarso.cellshell.ScrubberStop
+import com.asystemofcells.cellshell.ScrubberStop
 import io.github.mbaliga.fylz.model.FileEntry
 import java.time.Instant
 import java.time.ZoneId
