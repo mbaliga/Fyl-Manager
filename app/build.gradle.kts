@@ -22,8 +22,23 @@ android {
         vectorDrawables.useSupportLibrary = true
     }
 
+    // Release signing comes from the environment only (CI secrets / your shell); never from the repo.
+    // Without FYLZ_KEYSTORE_PATH the release build is signed as before (or unsigned).
+    val uploadKsPath = System.getenv("FYLZ_KEYSTORE_PATH")
+    signingConfigs {
+        if (!uploadKsPath.isNullOrBlank()) {
+            create("upload") {
+                storeFile = file(uploadKsPath)
+                storePassword = System.getenv("FYLZ_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("FYLZ_KEY_ALIAS")
+                keyPassword = System.getenv("FYLZ_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfigs.findByName("upload")?.let { signingConfig = it }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
