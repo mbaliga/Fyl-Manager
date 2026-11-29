@@ -1,1 +1,1 @@
-Fylz: File Manager
+Fylz: File Explorer
