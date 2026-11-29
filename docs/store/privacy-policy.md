@@ -5,7 +5,7 @@
 
 **Last updated: 29 August 2026**
 
-Fylz is a file manager for Android (package `io.github.mbaliga.fylz`), made by
+Fylz is a file manager for Android (package `com.asoc.fylz`), made by
 A System of Cells. A file manager can see everything you have, so this policy is
 specific about what it does with that.
 

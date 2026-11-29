@@ -9,7 +9,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "io.github.mbaliga.fylz"
+        applicationId = "com.asoc.fylz"
         // Hyle's :hyle module (wired below via includeBuild) declares minSdk = 31; a
         // dependency's minSdk can never be lower than its consumer's, so adopting the
         // shared design system means dropping Android 8.0-11 (API 26-30) support.

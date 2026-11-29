@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| applicationId | `io.github.mbaliga.fylz` |
+| applicationId | `com.asoc.fylz` (permanent once published; the Kotlin package and namespace stay `io.github.mbaliga.fylz`) |
 | Version at time of writing | `1.0.0-alpha01` (versionCode `1`) |
 | Category | **Tools** |
 | Tags | file manager, files, storage, tablet, foldable, local first |
