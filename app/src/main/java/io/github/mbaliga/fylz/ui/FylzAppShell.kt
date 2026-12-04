@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,17 +51,20 @@ import io.github.mbaliga.fylz.operations.OperationRetryPlan
 import io.github.mbaliga.fylz.operations.OperationRetryPolicy
 import io.github.mbaliga.fylz.operations.OperationState
 import io.github.mbaliga.fylz.ui.components.OperationHistoryDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /**
  * App-level chrome for the file workspace and durable storage/recovery tools.
  *
  * There is no chrome left. Recovery used to be one of two `NavigationBarItem`s across the
- * bottom of the app; it is a **room** now — a surface parked off the bottom edge that the file
- * workspace lifts and parts to reveal, rendered by [FylzV1App]'s [SpatialShell]. Tabs went for
- * the reason the owner gave after the first test build: a bottom tab bar is not the fonebrew
- * pattern, and two permanent tabs for a screen most sessions never open is chrome charging rent.
+ * bottom of the app, then a room parked off the bottom edge. It is now a **row in the places
+ * list** on the left, next to the recycle bin and settings: moving the wheel onto it shows it in
+ * the pane on the right, exactly like moving onto a folder. Tabs went for the reason the owner
+ * gave after the first test build: a bottom tab bar is not the fonebrew pattern, and two
+ * permanent tabs for a screen most sessions never open is chrome charging rent.
  *
  * This function keeps only what Recovery *needs* — the journal, its polling, and the operation
  * history dialog — and hands the room down as content. That matters for more than tidiness: the
@@ -68,7 +72,10 @@ import kotlinx.coroutines.launch
  * colours instead of the bare `MaterialTheme` default it used to sit in.
  */
 @Composable
-fun FylzAppShell() {
+fun FylzAppShell(
+    incomingFiles: List<android.net.Uri> = emptyList(),
+    onIncomingHandled: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val journal = remember { OperationJournal(context.applicationContext) }
@@ -83,6 +90,14 @@ fun FylzAppShell() {
         }
     }
 
+    // Files handed over by another app (Open with / Share). Resolved once per batch.
+    // Off the main thread: a cloud provider can take a while to say a file's name and size.
+    val incoming by produceState(initialValue = emptyList<io.github.mbaliga.fylz.openwith.IncomingFile>(), incomingFiles) {
+        value = withContext(Dispatchers.IO) {
+            incomingFiles.map { io.github.mbaliga.fylz.openwith.IncomingFiles.resolve(context, it) }
+        }
+    }
+
     FylzV1App(
         recoveryRoom = {
             RecoveryHome(
@@ -94,6 +109,9 @@ fun FylzAppShell() {
             )
         },
     ) {
+        if (incoming.isNotEmpty()) {
+            ExternalFileScreen(files = incoming, onClose = onIncomingHandled)
+        }
         if (showHistory) {
             OperationHistoryDialog(
                 operations = operations,

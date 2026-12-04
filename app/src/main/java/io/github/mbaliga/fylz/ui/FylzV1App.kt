@@ -3,6 +3,7 @@ package io.github.mbaliga.fylz.ui
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -130,7 +131,15 @@ import io.github.mbaliga.fylz.model.ViewMode
 import io.github.mbaliga.fylz.network.RemoteConnectionStore
 import io.github.mbaliga.fylz.network.WebDavConfig
 import io.github.mbaliga.fylz.network.WebDavService
+import io.github.mbaliga.fylz.operations.ClipItem
+import io.github.mbaliga.fylz.operations.ClipboardMode
+import io.github.mbaliga.fylz.operations.ClipboardPolicy
 import io.github.mbaliga.fylz.operations.ConflictPolicy
+import io.github.mbaliga.fylz.operations.FileClipboard
+import io.github.mbaliga.fylz.operations.PdfOutputNames
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.ui.draw.alpha
 import io.github.mbaliga.fylz.operations.FileOperationService
 import io.github.mbaliga.fylz.operations.FileTools
 import io.github.mbaliga.fylz.operations.RecycleBinService
@@ -155,6 +164,14 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import androidx.activity.compose.BackHandler
+import io.github.mbaliga.fylz.browse.BrowserPrefs
+import io.github.mbaliga.fylz.browse.FolderView
+import io.github.mbaliga.fylz.browse.ItemAction
+import io.github.mbaliga.fylz.browse.ItemGesture
+import io.github.mbaliga.fylz.browse.TapPolicy
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material3.Switch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -163,16 +180,63 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.outlined.Close
 import io.github.mbaliga.fylz.browse.entryStops
-import dev.aarso.cellshell.EdgeTimelineScrubber
-import dev.aarso.cellshell.ShakeToRefresh
-import dev.aarso.cellshell.SpatialShell
-import dev.aarso.cellshell.WheelItem
-import dev.aarso.cellshell.WordWheelRail
-import dev.aarso.cellshell.rememberSpatialController
+import androidx.compose.runtime.produceState
+import androidx.compose.material.icons.outlined.Menu
+import com.asystemofcells.cellshell.OpenPark
+import com.asystemofcells.cellshell.RoomEdge
+import com.asystemofcells.cellshell.openParkDistance
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import io.github.mbaliga.fylz.library.RecentFolder
+import io.github.mbaliga.fylz.library.RecentFoldersStore
+import io.github.mbaliga.fylz.ui.places.LauncherCategory
+import io.github.mbaliga.fylz.ui.places.LauncherModel
+import io.github.mbaliga.fylz.ui.tree.FolderFacts
+import io.github.mbaliga.fylz.storage.StorageRootGroup
+import io.github.mbaliga.fylz.ui.places.CommonPlace
+import io.github.mbaliga.fylz.ui.places.CommonPlaces
+import io.github.mbaliga.fylz.ui.places.PlaceKind
+import io.github.mbaliga.fylz.ui.tree.FileTreeRoom
+import com.asystemofcells.cellshell.EdgeTimelineScrubber
+import com.asystemofcells.cellshell.ShakeToRefresh
+import com.asystemofcells.cellshell.SpatialShell
+import com.asystemofcells.cellshell.WheelItem
+import com.asystemofcells.cellshell.WordWheelRail
+import com.asystemofcells.cellshell.rememberSpatialController
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontWeight
 
 enum class PendingDestinationAction { COPY, MOVE, EXTRACT }
+
+/**
+ * How the places list parks the content card: the reference's numbers (47% of the window kept,
+ * scaled to 80%, 28dp corners), which are the shell's own defaults for exactly this layout.
+ */
+private val LEFT_PARK = OpenPark()
+
+/** The gap between stacked cards, as a fraction of the window's height. */
+private const val PEEK_GAP_FRACTION = 0.02f
+
+/** How long the pane takes to slide when the wheel moves onto another row. */
+private const val PANE_SLIDE_MS = 320
+
+/** How faint a cut item is drawn while it waits to be pasted. */
+private const val CUT_ITEM_ALPHA = 0.45f
+
+/** How many files a collection gathers: all of one kind on the device, far past a typed search. */
+private const val COLLECTION_MAX_RESULTS = 20_000
 
 /** How many previously granted SAF subtrees are restored as tabs on launch. */
 private const val MAX_RESTORED_TABS = 8
@@ -185,7 +249,7 @@ private const val MAX_RESTORED_TABS = 8
  * activities — arrived light inside an otherwise dark app. Content that belongs to Fylz is
  * rendered by Fylz's theme; there is no second place for that decision to be made.
  *
- * @param recoveryRoom the storage-and-recovery surface, shown as the shell's bottom room.
+ * @param recoveryRoom the storage-and-recovery surface, shown in the pane when its row of the places list is focused.
  * @param overlays dialogs the caller owns and needs drawn over everything.
  */
 @Composable
@@ -239,6 +303,17 @@ private fun FylzV1Workspace(
     var loading by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var viewMode by remember { mutableStateOf(ViewMode.LIST) }
+    val browserPrefs = remember { BrowserPrefs(context.applicationContext) }
+    // Tap opens the quick preview instead of the file (Settings); off by default.
+    var tapToPreview by remember { mutableStateOf(browserPrefs.tapToPreview) }
+    // Remember list/grid and sort per folder (Settings); on by default.
+    var perFolderView by remember { mutableStateOf(browserPrefs.perFolderView) }
+    // Selecting is a mode, not a side effect of looking: nothing shows selection controls until
+    // the user starts it (the menu's Select, or a long press), and Done ends it.
+    var selecting by remember { mutableStateOf(false) }
+    // The collection (Documents, Images...) being shown as itself, or null. It is gathered by a
+    // search that runs underneath; nothing of that search is shown.
+    var collection by remember { mutableStateOf<LauncherCategory?>(null) }
     var previewMode by remember { mutableStateOf(PreviewMode.DOCKED) }
     var previewText by remember { mutableStateOf<String?>(null) }
     var previewTruncated by remember { mutableStateOf(false) }
@@ -251,7 +326,6 @@ private fun FylzV1Workspace(
     var renameDialog by remember { mutableStateOf(false) }
     var tagDialog by remember { mutableStateOf(false) }
     var batchRenameDialog by remember { mutableStateOf(false) }
-    var recycleDialog by remember { mutableStateOf(false) }
     var moreExpanded by remember { mutableStateOf(false) }
     var aiDialog by remember { mutableStateOf(false) }
     var webDavDialog by remember { mutableStateOf(false) }
@@ -265,11 +339,25 @@ private fun FylzV1Workspace(
     var searchRecursive by remember { mutableStateOf(false) }
     var searchProgress by remember { mutableStateOf<SearchProgress?>(null) }
     var homeRefreshKey by remember { mutableIntStateOf(0) }
+    // The clipboard lives here, above the tabs, so it survives switching folders and tabs —
+    // that is the whole point of cut/copy/paste. It is in-memory only: a cut that outlived the
+    // process would be a pending move nobody can see.
+    var clipboard by remember { mutableStateOf<FileClipboard?>(null) }
+    // Which of the app's own surfaces fills the pane instead of the file view: the recycle bin,
+    // storage & recovery, or settings. They are rows in the places list like any folder, so
+    // moving the wheel onto one shows it here. Null means the file view (or the launcher).
+    var pane by remember { mutableStateOf<PlaceKind?>(null) }
+    var recycleVersion by remember { mutableIntStateOf(0) }
+    // True while Shred all runs, so a second tap cannot start a second pass over the same records.
+    var shredding by remember { mutableStateOf(false) }
+    val recentStore = remember { RecentFoldersStore(context.applicationContext) }
+    var recentFolders by remember { mutableStateOf(recentStore.list()) }
 
-    // Three rooms: locations LEFT, tools and settings RIGHT, recovery BOTTOM. The top edge is
-    // deliberately empty — it is reserved for the top room, and nothing else may claim the
-    // pull-down space.
+    // Four rooms: common places LEFT, tools and settings RIGHT, recovery BOTTOM, and the file
+    // tree TOP — pulled down over the file pane, which shrinks into its folder on the tree.
+    // Nothing else may claim the pull-down space.
     val shell = rememberSpatialController()
+
     // Hoisted so the edge scrubber can read where the list is and jump it. Both are needed
     // because the browser switches between a column and a grid, and a scrubber that only worked
     // in one of them would be an affordance that silently stops meaning anything.
@@ -277,7 +365,28 @@ private fun FylzV1Workspace(
     val gridState = rememberLazyGridState()
 
     val activeTab = tabs.firstOrNull { it.id == activeTabId }
-    val selectedEntries = entries.filter { it.uri in selectedUris }
+    val folderKey = activeTab?.current?.uri?.toString()
+
+    fun clearSelection() {
+        selectedUris = emptySet()
+        selecting = false
+    }
+
+    // A change of view or sort is remembered for this folder (or for every folder, when the
+    // per-folder setting is off), so a folder opens the way it was left.
+    fun changeView(mode: ViewMode = viewMode, sort: SortSpec = sortSpec) {
+        viewMode = mode
+        sortSpec = sort
+        browserPrefs.save(folderKey, FolderView(mode, sort))
+    }
+
+    LaunchedEffect(folderKey, perFolderView) {
+        if (folderKey != null) {
+            val saved = browserPrefs.viewFor(folderKey)
+            viewMode = saved.viewMode
+            sortSpec = saved.sort
+        }
+    }
 
     // Sorting is applied after filtering so the two controls compose: the user's chosen order
     // holds for the current folder, a folder filter, and recursive search results alike.
@@ -296,6 +405,20 @@ private fun FylzV1Workspace(
         val ordered = sortEntries(hits.map(SearchHit::entry), sortSpec)
         val byUri = hits.associateBy { it.entry.uri }
         ordered.mapNotNull { byUri[it.uri] }
+    }
+
+    // What can be selected: the folder's files, or the matches when the screen is showing search
+    // results or a collection. Selecting a match used to resolve against the folder alone, so a
+    // selection made in results silently selected nothing.
+    val selectableEntries = remember(entries, visibleEntries, searchHits, searchRecursive, query, collection) {
+        if (collection != null || (searchRecursive && query.isNotBlank())) {
+            searchHits.map(SearchHit::entry)
+        } else {
+            visibleEntries
+        }
+    }
+    val selectedEntries = remember(entries, searchHits, selectedUris) {
+        (entries + searchHits.map(SearchHit::entry)).distinctBy { it.uri }.filter { it.uri in selectedUris }
     }
 
     fun toast(message: String) {
@@ -374,7 +497,7 @@ private fun FylzV1Workspace(
                         PendingDestinationAction.EXTRACT -> "Extracted"
                     },
                 )
-                selectedUris = emptySet()
+                clearSelection()
                 pendingArchiveUri = null
                 refresh()
             }.onFailure { toast(it.message ?: "Operation failed") }
@@ -416,13 +539,13 @@ private fun FylzV1Workspace(
                         sources = selectedEntries.filter { it.kind == EntryKind.PDF }.map { it.uri },
                         outputUri = destination,
                         searchableOcr = ocr,
-                    ) { done, total -> operationMessage = "Merging page \$done of \$total" }
+                    ) { done, total -> operationMessage = "Merging page $done of $total" }
                 } else {
                     pdfTools.exportPages(
                         pages = pages,
                         outputUri = destination,
                         searchableOcr = ocr,
-                    ) { done, total -> operationMessage = "Writing page \$done of \$total" }
+                    ) { done, total -> operationMessage = "Writing page $done of $total" }
                 }
             }.onSuccess {
                 toast("PDF written")
@@ -507,12 +630,17 @@ private fun FylzV1Workspace(
         }
         searchProgress = SearchProgress(emptyList(), 0, 0, complete = false)
         searchEngine
-            .search(tab.treeUri, tab.current.uri, tab.current.name, parsed)
+            .search(
+                tab.treeUri, tab.current.uri, tab.current.name, parsed,
+                // A collection is the whole of one kind on the device, so it gets a far deeper
+                // cap than a typed search, which is a list of matches to skim.
+                maxResults = if (collection != null) COLLECTION_MAX_RESULTS else RecursiveSearchEngine.DEFAULT_MAX_RESULTS,
+            )
             .collectLatest { searchProgress = it }
     }
 
     LaunchedEffect(activeTab?.current?.uri, refreshKey) {
-        selectedUris = emptySet()
+        clearSelection()
         focusedEntry = null
         previewText = null
         if (activeTab == null) {
@@ -543,19 +671,6 @@ private fun FylzV1Workspace(
         previewLoading = false
     }
 
-    fun openEntry(entry: FileEntry) {
-        if (entry.isDirectory) {
-            val tab = activeTab ?: return
-            val index = tabs.indexOfFirst { it.id == tab.id }
-            if (index >= 0) {
-                tabs[index] = tab.copy(locations = tab.locations + FolderLocation(entry.uri, entry.name))
-            }
-        } else {
-            focusedEntry = entry
-            selectedUris = setOf(entry.uri)
-        }
-    }
-
     fun openExternal(entry: FileEntry) {
         runCatching {
             context.startActivity(
@@ -564,6 +679,104 @@ private fun FylzV1Workspace(
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
             )
         }.onFailure { toast("No app can open this file") }
+    }
+
+    // Opening a folder goes into it; opening a file hands it to the app that handles it. It no
+    // longer previews and selects as a side effect: that is what made a plain tap feel wrong.
+    fun openEntry(entry: FileEntry) {
+        if (entry.isDirectory) {
+            val tab = activeTab ?: return
+            val index = tabs.indexOfFirst { it.id == tab.id }
+            if (index >= 0) {
+                tabs[index] = tab.copy(locations = tab.locations + FolderLocation(entry.uri, entry.name))
+            }
+        } else {
+            openExternal(entry)
+        }
+    }
+
+    fun toggleSelected(entry: FileEntry) {
+        selectedUris = if (entry.uri in selectedUris) selectedUris - entry.uri else selectedUris + entry.uri
+    }
+
+    // The quick-preview card. [select] also adds the file to the selection and starts selecting.
+    fun peek(entry: FileEntry, select: Boolean) {
+        focusedEntry = entry
+        if (select) {
+            selecting = true
+            selectedUris = selectedUris + entry.uri
+        }
+    }
+
+    fun onItemGesture(entry: FileEntry, gesture: ItemGesture) {
+        when (TapPolicy.actionFor(gesture, selecting, tapToPreview, entry.isDirectory)) {
+            ItemAction.OPEN -> openEntry(entry)
+            ItemAction.QUICK_PREVIEW -> peek(entry, select = false)
+            ItemAction.PREVIEW_AND_SELECT -> peek(entry, select = true)
+            ItemAction.TOGGLE_SELECT -> toggleSelected(entry)
+            ItemAction.BEGIN_SELECTION -> {
+                selecting = true
+                selectedUris = selectedUris + entry.uri
+            }
+        }
+    }
+
+    fun copyToClipboard(mode: ClipboardMode) {
+        val tab = activeTab ?: return
+        if (selectedEntries.isEmpty()) return
+        // A recursive-search hit lives in some folder other than the one on screen, so only
+        // claim a source folder when the listing really is this folder's own.
+        val folderOnScreen = tab.current.uri
+            .takeUnless { searchRecursive && query.isNotBlank() }
+            ?.let { runCatching { DocumentsContract.getDocumentId(it) }.getOrNull() }
+        val items = selectedEntries.mapNotNull { entry ->
+            val id = runCatching { DocumentsContract.getDocumentId(entry.uri) }.getOrNull() ?: return@mapNotNull null
+            ClipItem(entry.uri, entry.name, entry.isDirectory, id, folderOnScreen)
+        }
+        if (items.isEmpty()) {
+            toast("Those items cannot be put on the clipboard")
+            return
+        }
+        clipboard = FileClipboard(mode, items)
+        clearSelection()
+        toast(if (mode == ClipboardMode.CUT) "Cut ${clipboard?.label}" else "Copied ${clipboard?.label}")
+    }
+
+    fun paste() {
+        val tab = activeTab ?: run { toast("Open a folder to paste into"); return }
+        val clip = clipboard ?: return
+        val destinationId = runCatching { DocumentsContract.getDocumentId(tab.current.uri) }.getOrNull()
+            ?: run { toast("This folder cannot be pasted into"); return }
+        val plan = ClipboardPolicy.plan(clip, destinationId)
+        if (plan.isEmpty) {
+            toast(plan.blocked.firstOrNull()?.second ?: "Already in this folder")
+            return
+        }
+        scope.launch {
+            loading = true
+            runCatching {
+                val sources = plan.transfer.map { it.uri }
+                // Keep-both: pasting never overwrites. Copying into the folder it came from
+                // therefore yields "name (2)", which is how a file is duplicated.
+                if (clip.mode == ClipboardMode.CUT) {
+                    fileOperations.move(sources, tab.current.uri, ConflictPolicy.KEEP_BOTH) { progress ->
+                        operationMessage = "Moving ${progress.displayName}"
+                    }
+                } else {
+                    fileOperations.copy(sources, tab.current.uri, ConflictPolicy.KEEP_BOTH) { progress ->
+                        operationMessage = "Copying ${progress.displayName}"
+                    }
+                }
+            }.onSuccess {
+                val note = if (plan.blocked.isEmpty()) "" else "; ${plan.blocked.size} folder(s) cannot go into themselves"
+                toast(ClipboardPolicy.resultMessage(clip.mode, plan.transfer.size, plan.alreadyHere.size) + note)
+                // A cut is spent once it lands; a copy stays so it can be pasted again.
+                if (clip.mode == ClipboardMode.CUT) clipboard = null
+            }.onFailure { toast(it.message ?: "Paste failed") }
+            refresh()
+            operationMessage = null
+            loading = false
+        }
     }
 
     fun recycleSelection() {
@@ -590,61 +803,156 @@ private fun FylzV1Workspace(
         }
     }
 
+    // The left rail's contents. Loaded the way the storage home surface loads them, so the rail
+    // and the home screen can never disagree about what a "Downloads" is.
+    val rootGroups by produceState(
+        initialValue = emptyList<StorageRootGroup>(),
+        key1 = homeRefreshKey,
+    ) {
+        value = runCatching {
+            StorageAccess.available(context).flatMap { it.rootGroups(context) }
+        }.getOrDefault(emptyList())
+    }
+    val places = remember(rootGroups) { CommonPlaces.build(rootGroups) }
+    val largeFilesActive = searchRecursive && query == CommonPlaces.LARGE_FILES_QUERY
+    // Large files or one of the landing screen's category searches.
+    val launcherSearchActive = searchRecursive &&
+        (query == CommonPlaces.LARGE_FILES_QUERY || LauncherCategory.entries.any { it.query == query })
+    val railSelectedId = CommonPlaces.selectedId(
+        places = places,
+        activeTreeUri = activeTab?.treeUri?.toString(),
+        largeFilesActive = largeFilesActive,
+        activePaneId = pane?.let(CommonPlaces::paneId),
+    )
+    val folderFacts = remember(entries) { FolderFacts.from(entries) }
+    val volumeLine = remember(activeTab?.treeUri, rootGroups) {
+        LauncherModel.volumeFor(activeTab?.treeUri, rootGroups)?.let { volume ->
+            val free = volume.availableBytes
+            val total = volume.totalBytes
+            if (free != null && total != null && total > 0) {
+                "${formatStorageBytes(free)} free of ${formatStorageBytes(total)}"
+            } else {
+                null
+            }
+        }
+    }
+
+    // A recursive search over the device volume: "Large files" in the list, and the Documents /
+    // Images / Videos / APKs tiles on the landing screen, are all this with a different query.
+    fun openDeviceSearch(searchQuery: String, forCollection: LauncherCategory? = null) {
+        val volume = CommonPlaces.largeFilesRoot(rootGroups)
+        if (volume == null) {
+            // Searching the whole device needs All files access; say so instead of doing nothing.
+            toast("Allow All files access to search the whole device")
+            return
+        }
+        pane = null
+        openStorageRoot(volume)
+        query = searchQuery
+        searchRecursive = true
+        collection = forCollection
+    }
+
+    fun openLargeFiles() = openDeviceSearch(CommonPlaces.LARGE_FILES_QUERY)
+
+    fun openCollection(category: LauncherCategory) = openDeviceSearch(category.query, category)
+
+    // Leaving a collection returns to the landing screen it was opened from.
+    fun closeCollection() {
+        collection = null
+        query = ""
+        searchRecursive = false
+        activeTabId = null
+        homeRefreshKey += 1
+    }
+
+    // Choosing a row of the places list. Turning the wheel onto a row IS choosing it (the rail
+    // reports a settle as a selection), and the pane to the right follows: that is the point
+    // of the list, so nothing here closes the room. The room is left the way it was entered.
+    fun selectPlace(place: CommonPlace) {
+        // Large files is a search, so leaving it must also clear the search — otherwise Downloads
+        // would open filtered to files over 100 MB.
+        if (place.kind != PlaceKind.LARGE_FILES && launcherSearchActive) {
+            collection = null
+            query = ""
+            searchRecursive = false
+        }
+        when (place.kind) {
+            PlaceKind.HOME -> {
+                pane = null
+                activeTabId = null
+                homeRefreshKey += 1
+            }
+            PlaceKind.FOLDER -> {
+                pane = null
+                place.root?.let(::openStorageRoot)
+            }
+            PlaceKind.LARGE_FILES -> openLargeFiles()
+            PlaceKind.RECYCLE_BIN, PlaceKind.RECOVERY, PlaceKind.SETTINGS -> pane = place.kind
+        }
+    }
+
+    // Opening a folder puts it at the front of the launcher's Recent row.
+    LaunchedEffect(activeTab?.id, activeTab?.current?.uri) {
+        val tab = activeTab ?: return@LaunchedEffect
+        recentFolders = recentStore.record(
+            RecentFolder(tab.treeUri.toString(), tab.current.uri.toString(), tab.current.name),
+        )
+    }
+
     // Back closes an open room before it does anything else: a room is not a back-stack entry,
     // but Back is the gesture people reach for to leave one.
     BackHandler(enabled = !shell.atHome) { shell.closeAll() }
+    // With the room closed, Back leaves a pane for the file view before it leaves the app.
+    BackHandler(enabled = pane != null && shell.atHome) { pane = null }
+    // Back ends selecting before anything else, the way Done does.
+    BackHandler(enabled = selecting && pane == null) { clearSelection() }
+    BackHandler(enabled = collection != null && !selecting && pane == null) { closeCollection() }
 
+    Box(Modifier.fillMaxSize()) {
     SpatialShell(
         controller = shell,
         accentColor = MaterialTheme.colorScheme.primary,
         scrimColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         cardColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxSize(),
+        // The places list opens the reference's way: the content stays a large, lit, rounded
+        // card on the right half of the window instead of shrinking to a band behind a scrim,
+        // so moving the wheel visibly moves the pane that follows it.
+        leftPark = LEFT_PARK,
         left = {
-            LocationsRoom(
-                tabs = tabs,
-                activeTabId = activeTabId,
-                onSelect = { id ->
-                    activeTabId = id
-                    shell.closeAll()
-                },
-                onOpenHome = {
-                    activeTabId = null
-                    homeRefreshKey += 1
-                    shell.closeAll()
-                },
-                onClose = { tab ->
-                    val wasActive = activeTabId == tab.id
-                    tabs.remove(tab)
-                    if (wasActive) activeTabId = tabs.lastOrNull()?.id
-                },
-                onAdd = {
-                    shell.closeAll()
-                    rootPicker.launch(null)
-                },
+            PlacesRoom(
+                places = places,
+                selectedId = railSelectedId,
+                onSelect = ::selectPlace,
+                onMenu = { shell.closeAll() },
             )
         },
-        right = {
-            ToolsRoom(
-                themeMode = themeMode,
-                onThemeModeChange = onThemeModeChange,
-                onAction = { action ->
-                    shell.closeAll()
-                    when (action) {
-                        ToolsAction.RECYCLE_BIN -> recycleDialog = true
-                        ToolsAction.REMOTES -> remoteDialog = true
-                        ToolsAction.WEBDAV -> webDavDialog = true
-                        ToolsAction.TOOLS -> runCatching {
-                            context.startActivity(Intent(context, PostV1ToolsActivity::class.java))
-                        }.onFailure { toast("Tools are unavailable on this build") }
-                        ToolsAction.INDEX -> runCatching {
-                            context.startActivity(Intent(context, IndexManagerActivity::class.java))
-                        }.onFailure { toast("The index manager is unavailable") }
+        // TOP = where you are in the folder tree, pulled DOWN over the file pane. The pane
+        // shrinks into its own node on the tree (see FolderMorph). vProgress runs POSITIVE for
+        // a TOP room, which is what the morph's stagger expects.
+        top = {
+            FileTreeRoom(
+                trail = activeTab?.locations.orEmpty(),
+                childFolders = entries.filter(FileEntry::isDirectory),
+                facts = folderFacts,
+                volumeLine = volumeLine,
+                reveal = { shell.vProgress },
+                onOpenAncestor = { index ->
+                    val tab = activeTab
+                    val at = tabs.indexOfFirst { it.id == tab?.id }
+                    if (tab != null && at >= 0) {
+                        tabs[at] = tab.copy(locations = tab.locations.take(index + 1))
                     }
+                    shell.closeAll()
                 },
+                onOpenChild = { entry ->
+                    openEntry(entry)
+                    shell.closeAll()
+                },
+                onClose = { shell.closeAll() },
             )
         },
-        bottom = recoveryRoom,
     ) {
     // Refresh is a shake, everywhere in the constellation. The pull-down space at the top of a
     // room belongs to the top-room reveal and no other gesture may claim it, so refresh moves
@@ -655,49 +963,207 @@ private fun FylzV1Workspace(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 900.dp
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text(activeTab?.current?.name ?: "Fylz") },
-                    actions = {
-                        IconButton(onClick = { viewMode = if (viewMode == ViewMode.GRID) ViewMode.LIST else ViewMode.GRID }) {
-                            Icon(
-                                if (viewMode == ViewMode.GRID) Icons.Outlined.List else Icons.Outlined.GridView,
-                                contentDescription = "Change view",
-                            )
-                        }
-                        IconButton(onClick = { refresh() }) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
-                        }
-                        Box {
-                            IconButton(onClick = { moreExpanded = true }) {
-                                Icon(Icons.Outlined.MoreVert, contentDescription = "More actions")
+        // The pane to the right of the places list. It is keyed on the focused row, so moving the
+        // wheel from Downloads to Pictures moves the pane too: it slides in the direction the
+        // wheel turned and the old one fades away behind it.
+        AnimatedContent(
+            targetState = railSelectedId,
+            transitionSpec = {
+                val from = places.indexOfFirst { it.id == initialState }
+                val to = places.indexOfFirst { it.id == targetState }
+                val down = to >= from
+                (
+                    slideInVertically(tween(PANE_SLIDE_MS)) { height -> if (down) height / 6 else -height / 6 } +
+                        fadeIn(tween(PANE_SLIDE_MS * 3 / 4))
+                    ) togetherWith (
+                    slideOutVertically(tween(PANE_SLIDE_MS)) { height -> if (down) -height / 6 else height / 6 } +
+                        fadeOut(tween(PANE_SLIDE_MS / 2))
+                    )
+            },
+            label = "pane",
+        ) { shownId ->
+        // Which pane this content is for comes from the row it animates to, not from the live
+        // state: while the old pane slides out it must keep showing itself, not flip to the
+        // content that is arriving.
+        val shownPane = places.firstOrNull { it.id == shownId }?.kind
+            ?.takeIf { it == PlaceKind.RECYCLE_BIN || it == PlaceKind.RECOVERY || it == PlaceKind.SETTINGS }
+        if (shownPane != null) {
+            PaneScaffold(onMenu = { shell.open(RoomEdge.LEFT) }) {
+                when (shownPane) {
+                    PlaceKind.RECYCLE_BIN -> RecycleBinPane(
+                        records = remember(recycleVersion, refreshKey) { recycleBin.records() },
+                        onRestore = { id ->
+                            scope.launch {
+                                runCatching { recycleBin.restore(id, conflictPolicy = ConflictPolicy.KEEP_BOTH) }
+                                    .onSuccess { refresh() }
+                                    .onFailure { toast(it.message ?: "Restore failed") }
+                                recycleVersion += 1
                             }
-                            DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("New folder") },
-                                    leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) },
-                                    enabled = activeTab != null,
-                                    onClick = { moreExpanded = false; createDialog = "folder" },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("New text file") },
-                                    leadingIcon = { Icon(Icons.Outlined.TextSnippet, null) },
-                                    enabled = activeTab != null,
-                                    onClick = { moreExpanded = false; createDialog = "file" },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Scan to PDF") },
-                                    leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null) },
-                                    enabled = activeTab != null,
-                                    onClick = { moreExpanded = false; startScan() },
-                                )
-                                // Recycle Bin, Remotes, WebDAV, Tools, the index manager and
-                                // the theme toggle all moved to the right room. They are not
-                                // actions on *this folder* — they are the app's own tools, and
-                                // burying them in a per-folder overflow was why the menu had
-                                // eleven items and no shape. What is left here is what genuinely
-                                // acts on the folder you are looking at.
+                        },
+                        onDelete = { id ->
+                            scope.launch {
+                                runCatching { recycleBin.permanentlyDelete(id, confirmed = true) }
+                                    .onFailure { toast(it.message ?: "Permanent deletion failed") }
+                                recycleVersion += 1
+                            }
+                        },
+                    )
+                    PlaceKind.RECOVERY -> recoveryRoom()
+                    PlaceKind.SETTINGS -> SettingsPane(
+                        themeMode = themeMode,
+                        onThemeModeChange = onThemeModeChange,
+                        tapToPreview = tapToPreview,
+                        onTapToPreviewChange = { tapToPreview = it; browserPrefs.tapToPreview = it },
+                        perFolderView = perFolderView,
+                        onPerFolderViewChange = { perFolderView = it; browserPrefs.perFolderView = it },
+                        onAction = { action ->
+                            when (action) {
+                                ToolsAction.REMOTES -> remoteDialog = true
+                                ToolsAction.WEBDAV -> webDavDialog = true
+                                ToolsAction.TOOLS -> runCatching {
+                                    context.startActivity(Intent(context, PostV1ToolsActivity::class.java))
+                                }.onFailure { toast("Tools are unavailable on this build") }
+                                ToolsAction.INDEX -> runCatching {
+                                    context.startActivity(Intent(context, IndexManagerActivity::class.java))
+                                }.onFailure { toast("The index manager is unavailable") }
+                            }
+                        },
+                    )
+                    else -> Unit
+                }
+            }
+        } else Scaffold(
+            topBar = {
+                // The launcher has no title bar: just the glyph that opens the places list.
+                if (activeTab == null) {
+                    AppHeader(onMenu = { shell.open(RoomEdge.LEFT) })
+                } else if (selecting) {
+                    // Selecting replaces the title bar: Select All, how many, and Done.
+                    SelectionTopBar(
+                        count = selectedEntries.size,
+                        allSelected = selectableEntries.isNotEmpty() && selectedEntries.size == selectableEntries.size,
+                        onSelectAll = {
+                            selectedUris = if (selectedEntries.size == selectableEntries.size) {
+                                emptySet()
+                            } else {
+                                selectableEntries.map { it.uri }.toSet()
+                            }
+                        },
+                        onDone = { clearSelection() },
+                    )
+                } else {
+                    TopAppBar(
+                        title = { Text(collection?.label ?: activeTab?.current?.name ?: "Fylz") },
+                        // The reference's header glyph. It opens the places rail, the same room an
+                        // edge swipe opens, and is the only chrome the rail has.
+                        navigationIcon = {
+                            IconButton(onClick = { shell.open(RoomEdge.LEFT) }) {
+                                Icon(Icons.Outlined.Menu, contentDescription = "Places")
+                            }
+                        },
+                        // One menu holds everything that acts on this folder or changes how it is
+                        // shown, grouped: what to do, how to view, how to order, then extras. The
+                        // bar used to carry a view toggle, a refresh and a sort button as well,
+                        // which left three loose icons and a menu that did not say where
+                        // anything lived.
+                        actions = {
+                            Box {
+                                IconButton(onClick = { moreExpanded = true }) {
+                                    Icon(Icons.Outlined.MoreVert, contentDescription = "Menu")
+                                }
+                                DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Select") },
+                                        leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) },
+                                        enabled = entries.isNotEmpty() || collection != null,
+                                        onClick = { moreExpanded = false; selecting = true },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("New folder") },
+                                        leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) },
+                                        onClick = { moreExpanded = false; createDialog = "folder" },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("New text file") },
+                                        leadingIcon = { Icon(Icons.Outlined.TextSnippet, null) },
+                                        onClick = { moreExpanded = false; createDialog = "file" },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(clipboard?.let { "Paste ${it.label}" } ?: "Paste") },
+                                        leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) },
+                                        enabled = clipboard != null && !loading,
+                                        onClick = { moreExpanded = false; paste() },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Scan to PDF") },
+                                        leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null) },
+                                        onClick = { moreExpanded = false; startScan() },
+                                    )
+                                    HorizontalDivider()
+                                    listOf(ViewMode.GRID to "Icons", ViewMode.LIST to "List").forEach { (mode, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            leadingIcon = {
+                                                if (viewMode == mode) Icon(Icons.Outlined.Check, null)
+                                                else Spacer(Modifier.size(24.dp))
+                                            },
+                                            onClick = { moreExpanded = false; changeView(mode = mode) },
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    SortField.entries.forEach { field ->
+                                        val active = sortSpec.field == field
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(field.label)
+                                                    // Direction is spelled out: colour or a lone tick
+                                                    // must not be the only carrier of state.
+                                                    if (active) {
+                                                        Text(
+                                                            sortSpec.direction.label,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            leadingIcon = {
+                                                if (active) Icon(Icons.Outlined.Check, null)
+                                                else Spacer(Modifier.size(24.dp))
+                                            },
+                                            onClick = { moreExpanded = false; changeView(sort = sortSpec.withField(field)) },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.browser_sort_folders_first)) },
+                                        leadingIcon = {
+                                            if (sortSpec.foldersFirst) Icon(Icons.Outlined.Check, null)
+                                            else Spacer(Modifier.size(24.dp))
+                                        },
+                                        onClick = { moreExpanded = false; changeView(sort = sortSpec.copy(foldersFirst = !sortSpec.foldersFirst)) },
+                                    )
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("Remember view for each folder") },
+                                        leadingIcon = {
+                                            if (perFolderView) Icon(Icons.Outlined.Check, null)
+                                            else Spacer(Modifier.size(24.dp))
+                                        },
+                                        onClick = {
+                                            moreExpanded = false
+                                            perFolderView = !perFolderView
+                                            browserPrefs.perFolderView = perFolderView
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Refresh") },
+                                        leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                                        onClick = { moreExpanded = false; refresh() },
+                                    )
+                                    // Recycle Bin, Remotes, WebDAV, Tools, the index manager and the
+                                    // theme toggle live in the right room: they are the app's own
+                                    // tools, not actions on this folder.
                                 DropdownMenuItem(
                                     text = { Text("Find duplicates") },
                                     enabled = entries.count { !it.isDirectory } > 1,
@@ -725,15 +1191,27 @@ private fun FylzV1Workspace(
                                     enabled = focusedEntry != null,
                                     onClick = { moreExpanded = false; aiDialog = true },
                                 )
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             },
             bottomBar = {
+                val held = clipboard
+                if (selectedEntries.isEmpty() && held != null && activeTab != null) {
+                    PasteBar(
+                        clipboard = held,
+                        busy = loading,
+                        onPaste = ::paste,
+                        onClear = { clipboard = null },
+                    )
+                }
                 if (selectedEntries.isNotEmpty()) {
                     SelectionActionBar(
                         count = selectedEntries.size,
+                        onClipCut = { copyToClipboard(ClipboardMode.CUT) },
+                        onClipCopy = { copyToClipboard(ClipboardMode.COPY) },
                         canRename = selectedEntries.size == 1,
                         canExtract = selectedEntries.size == 1 && selectedEntries.first().kind == EntryKind.ARCHIVE,
                         canPdfTools = selectedEntries.isNotEmpty() &&
@@ -764,7 +1242,7 @@ private fun FylzV1Workspace(
                             }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             runCatching { context.startActivity(Intent.createChooser(intent, "Share files")) }
                         },
-                        onClear = { selectedUris = emptySet() },
+                        onClear = { clearSelection() },
                     )
                 }
             },
@@ -785,8 +1263,19 @@ private fun FylzV1Workspace(
                                     refresh()
                                 }
                             },
-                            onOpenRoot = { activeTabId = null; homeRefreshKey += 1 },
-                            onRecycle = { recycleDialog = true },
+                            onOpenRoot = {
+                                // Same as choosing Home in the places list: a launcher search must not
+                                // follow the user into the next folder they open.
+                                if (launcherSearchActive) {
+                                    collection = null
+                                    query = ""
+                                    searchRecursive = false
+                                }
+                                pane = null
+                                activeTabId = null
+                                homeRefreshKey += 1
+                            },
+                            onRecycle = { pane = PlaceKind.RECYCLE_BIN },
                             modifier = Modifier.width(210.dp).fillMaxHeight(),
                         )
                         HorizontalDivider(Modifier.width(1.dp).fillMaxHeight())
@@ -799,7 +1288,7 @@ private fun FylzV1Workspace(
                         searchRecursive = searchRecursive,
                         onSearchRecursiveChange = { searchRecursive = it },
                         sortSpec = sortSpec,
-                        onSortSpecChange = { sortSpec = it },
+                        selecting = selecting,
                         selectedUris = selectedUris,
                         focusedEntry = focusedEntry,
                         query = query,
@@ -810,6 +1299,49 @@ private fun FylzV1Workspace(
                         onPickFolder = { root -> rootPicker.launch(root?.initialUri) },
                         onOpenRemotes = { remoteDialog = true },
                         homeRefreshKey = homeRefreshKey,
+                        recents = recentFolders,
+                        onOpenRecent = { recent ->
+                            openTabAt(
+                                Uri.parse(recent.treeUri),
+                                FolderLocation(Uri.parse(recent.folderUri), recent.name),
+                            )
+                        },
+                        onOpenCollection = ::openCollection,
+                        collection = collection,
+                        onOpenStorageManagement = { pane = PlaceKind.RECOVERY },
+                        onOpenRecycleBin = { pane = PlaceKind.RECYCLE_BIN },
+                        recycleCount = remember(recycleVersion, refreshKey) { recycleBin.records().size },
+                        shredding = shredding,
+                        onShredAll = {
+                            if (!shredding) {
+                                shredding = true
+                                scope.launch {
+                                    // The caller has already asked the user to confirm. One failure
+                                    // does not stop the rest; the failures are counted and reported.
+                                    var failed = 0
+                                    try {
+                                        recycleBin.records().forEach { record ->
+                                            try {
+                                                recycleBin.permanentlyDelete(record.itemId, confirmed = true)
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                failed += 1
+                                            }
+                                        }
+                                        if (failed > 0) toast("$failed items could not be deleted")
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        // Reading the bin itself failed; nothing was shredded.
+                                        toast(e.message ?: "Could not read the recycle bin")
+                                    } finally {
+                                        shredding = false
+                                        recycleVersion += 1
+                                    }
+                                }
+                            }
+                        },
                         onQueryChange = { query = it },
                         onNavigateUp = {
                             val tab = activeTab ?: return@FileBrowser
@@ -818,19 +1350,25 @@ private fun FylzV1Workspace(
                                 tabs[index] = tab.copy(locations = tab.locations.dropLast(1))
                             }
                         },
-                        onOpen = ::openEntry,
-                        onOpenExternal = ::openExternal,
-                        onToggleSelection = { entry ->
-                            selectedUris = if (entry.uri in selectedUris) selectedUris - entry.uri else selectedUris + entry.uri
-                            focusedEntry = entry.takeUnless(FileEntry::isDirectory)
-                        },
-                        onSelectAll = { selectedUris = visibleEntries.map { it.uri }.toSet() },
+                        onItemGesture = ::onItemGesture,
+                        cutUris = clipboard?.takeIf { it.mode == ClipboardMode.CUT }
+                            ?.items?.map { it.uri }?.toSet().orEmpty(),
                         listState = listState,
                         gridState = gridState,
                         modifier = Modifier.weight(1f),
                     )
                     if (wide && previewMode == PreviewMode.DOCKED) {
                         HorizontalDivider(Modifier.width(1.dp).fillMaxHeight())
+                        Column(Modifier.width(380.dp).fillMaxHeight()) {
+                        focusedEntry?.let { entry ->
+                            QuickPreviewBar(
+                                entry = entry,
+                                selected = entry.uri in selectedUris,
+                                onOpen = { openExternal(entry) },
+                                onToggleSelect = { selecting = true; toggleSelected(entry) },
+                                onClose = { focusedEntry = null },
+                            )
+                        }
                         PreviewPane(
                             entry = focusedEntry,
                             textContent = previewText,
@@ -847,61 +1385,57 @@ private fun FylzV1Workspace(
                                     }
                                 }
                             },
-                            modifier = Modifier.width(380.dp).fillMaxHeight(),
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
                         )
+                        }
                     }
                 }
             }
         }
-
-        // The Niagara-style edge scrubber. Its stops follow whatever the list is sorted by —
-        // letters, months, size bands or extensions — because Fylz re-keys the same folder as
-        // the sort changes, and a strip showing months down an A-Z list would be a map of
-        // somewhere else. It only appears when there is a listing to map: not on the storage
-        // home surface, and not while a selection has taken over the bottom bar.
-        if (activeTab != null && visibleEntries.size > 1 && selectedEntries.isEmpty()) {
-            val stops = remember(visibleEntries, sortSpec) { entryStops(visibleEntries, sortSpec) }
-            val grid = viewMode == ViewMode.GRID
-            EdgeTimelineScrubber(
-                stops = stops,
-                itemCount = visibleEntries.size,
-                currentIndex = if (grid) gridState.firstVisibleItemIndex else listState.firstVisibleItemIndex,
-                onScrubTo = { index ->
-                    // scrollToItem, not the animated variant: the finger is already moving and
-                    // the list must track it rather than chase it.
-                    scope.launch {
-                        if (grid) gridState.scrollToItem(index) else listState.scrollToItem(index)
-                    }
-                },
-                inkColor = MaterialTheme.colorScheme.onSurface,
-                accentColor = MaterialTheme.colorScheme.primary,
-                bubbleTextColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.align(Alignment.CenterEnd),
-            )
         }
 
         if (!wide && focusedEntry != null && previewMode != PreviewMode.HIDDEN) {
             FloatingPreviewPane(
-                onDock = { previewMode = PreviewMode.HIDDEN },
-                onClose = { previewMode = PreviewMode.HIDDEN },
+                onDock = { focusedEntry = null },
+                onClose = { focusedEntry = null },
             ) {
-                PreviewPane(
-                    entry = focusedEntry,
-                    textContent = previewText,
-                    textTruncated = previewTruncated,
-                    loading = previewLoading,
-                    editorValue = editorValue,
-                    onEditorValueChange = { editorValue = it },
-                    onSave = {
-                        focusedEntry?.let { entry ->
-                            scope.launch { repository.writeText(entry.uri, editorValue) }
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                Column(Modifier.fillMaxSize()) {
+                    focusedEntry?.let { entry ->
+                        QuickPreviewBar(
+                            entry = entry,
+                            selected = entry.uri in selectedUris,
+                            onOpen = { openExternal(entry) },
+                            onToggleSelect = { selecting = true; toggleSelected(entry) },
+                            onClose = { focusedEntry = null },
+                        )
+                    }
+                    PreviewPane(
+                        entry = focusedEntry,
+                        textContent = previewText,
+                        textTruncated = previewTruncated,
+                        loading = previewLoading,
+                        editorValue = editorValue,
+                        onEditorValueChange = { editorValue = it },
+                        onSave = {
+                            focusedEntry?.let { entry ->
+                                scope.launch { repository.writeText(entry.uri, editorValue) }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                }
             }
         }
     }
+    }
+    // The cards before and after the focused one, peeking above and below the parked card and
+    // sliding with the wheel. They live above the shell because the shell leaves no room for
+    // them: its left room is narrowed to the part of the window the card leaves.
+    PeekCards(
+        count = places.size,
+        focusedIndex = places.indexOfFirst { it.id == railSelectedId }.coerceAtLeast(0),
+        openness = { shell.hProgress },
+    )
     }
 
     createDialog?.let { kind ->
@@ -933,7 +1467,7 @@ private fun FylzV1Workspace(
                 selectedEntries.singleOrNull()?.let { entry ->
                     scope.launch {
                         runCatching { repository.rename(entry.uri, name) }
-                            .onSuccess { selectedUris = emptySet(); refresh() }
+                            .onSuccess { clearSelection(); refresh() }
                             .onFailure { toast(it.message ?: "Unable to rename") }
                     }
                 }
@@ -962,29 +1496,8 @@ private fun FylzV1Workspace(
                 scope.launch {
                     val plans = fileTools.planBatchRename(selectedEntries.map { it.uri to it.name }, prefix)
                     runCatching { fileTools.executeBatchRename(plans) }
-                        .onSuccess { selectedUris = emptySet(); refresh() }
+                        .onSuccess { clearSelection(); refresh() }
                         .onFailure { toast(it.message ?: "Batch rename failed") }
-                }
-            },
-        )
-    }
-
-    if (recycleDialog) {
-        RecycleBinDialog(
-            records = recycleBin.records(),
-            onDismiss = { recycleDialog = false },
-            onRestore = { id ->
-                scope.launch {
-                    runCatching { recycleBin.restore(id, conflictPolicy = ConflictPolicy.KEEP_BOTH) }
-                        .onSuccess { refresh() }
-                        .onFailure { toast(it.message ?: "Restore failed") }
-                }
-            },
-            onDelete = { id ->
-                scope.launch {
-                    runCatching { recycleBin.permanentlyDelete(id, confirmed = true) }
-                        .onSuccess { recycleDialog = false; recycleDialog = true }
-                        .onFailure { toast(it.message ?: "Permanent deletion failed") }
                 }
             },
         )
@@ -1041,14 +1554,14 @@ private fun FylzV1Workspace(
                 pendingPdfPages = pages
                 pendingPdfOcr = ocr
                 pendingPdfMerge = false
-                pdfOutputCreator.launch("Fylz-pages-\${System.currentTimeMillis()}.pdf")
+                pdfOutputCreator.launch(PdfOutputNames.pages(System.currentTimeMillis()))
             },
             onMerge = { ocr ->
                 pdfDialog = false
                 pendingPdfPages = emptyList()
                 pendingPdfOcr = ocr
                 pendingPdfMerge = true
-                pdfOutputCreator.launch("Fylz-merged-\${System.currentTimeMillis()}.pdf")
+                pdfOutputCreator.launch(PdfOutputNames.merged(System.currentTimeMillis()))
             },
             onError = ::toast,
         )
@@ -1130,7 +1643,7 @@ private fun FileBrowser(
     searchRecursive: Boolean,
     onSearchRecursiveChange: (Boolean) -> Unit,
     sortSpec: SortSpec,
-    onSortSpecChange: (SortSpec) -> Unit,
+    selecting: Boolean,
     selectedUris: Set<Uri>,
     focusedEntry: FileEntry?,
     query: String,
@@ -1141,12 +1654,19 @@ private fun FileBrowser(
     onPickFolder: (StorageRoot?) -> Unit,
     onOpenRemotes: () -> Unit,
     homeRefreshKey: Int,
+    recents: List<RecentFolder>,
+    onOpenRecent: (RecentFolder) -> Unit,
+    onOpenCollection: (LauncherCategory) -> Unit,
+    collection: LauncherCategory?,
+    onOpenStorageManagement: () -> Unit,
+    onOpenRecycleBin: () -> Unit,
+    recycleCount: Int,
+    shredding: Boolean,
+    onShredAll: () -> Unit,
     onQueryChange: (String) -> Unit,
     onNavigateUp: () -> Unit,
-    onOpen: (FileEntry) -> Unit,
-    onOpenExternal: (FileEntry) -> Unit,
-    onToggleSelection: (FileEntry) -> Unit,
-    onSelectAll: () -> Unit,
+    onItemGesture: (FileEntry, ItemGesture) -> Unit,
+    cutUris: Set<Uri>,
     listState: LazyListState,
     gridState: LazyGridState,
     modifier: Modifier = Modifier,
@@ -1159,6 +1679,28 @@ private fun FileBrowser(
             onPickFolder = onPickFolder,
             onOpenRemotes = onOpenRemotes,
             refreshKey = homeRefreshKey,
+            recents = recents,
+            onOpenRecent = onOpenRecent,
+            onOpenCollection = onOpenCollection,
+            onOpenStorageManagement = onOpenStorageManagement,
+            onOpenRecycleBin = onOpenRecycleBin,
+            recycleCount = recycleCount,
+            shredding = shredding,
+            onShredAll = onShredAll,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (collection != null) {
+        CollectionScreen(
+            category = collection,
+            hits = searchHits,
+            progress = searchProgress,
+            selecting = selecting,
+            selectedUris = selectedUris,
+            cutUris = cutUris,
+            onItemGesture = onItemGesture,
             modifier = modifier,
         )
         return
@@ -1181,14 +1723,6 @@ private fun FileBrowser(
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
-            SortMenu(sortSpec, onSortSpecChange)
-            IconButton(
-                onClick = onSelectAll,
-                enabled = entries.isNotEmpty(),
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(Icons.Outlined.SelectAll, stringResource(R.string.browser_select_all))
-            }
         }
 
         if (query.isNotBlank()) {
@@ -1235,11 +1769,9 @@ private fun FileBrowser(
             SearchResults(
                 progress = searchProgress,
                 hits = searchHits,
+                selecting = selecting,
                 selectedUris = selectedUris,
-                focusedEntry = focusedEntry,
-                onOpen = onOpen,
-                onOpenExternal = onOpenExternal,
-                onToggleSelection = onToggleSelection,
+                onItemGesture = onItemGesture,
             )
             return@Column
         }
@@ -1258,73 +1790,57 @@ private fun FileBrowser(
                     },
                 )
             }
-        } else if (viewMode == ViewMode.GRID) {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(130.dp),
-                state = gridState,
-                contentPadding = PaddingValues(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(entries, key = { it.uri.toString() }) { entry ->
-                    FileCard(entry, entry.uri in selectedUris, entry.uri == focusedEntry?.uri, onOpen, onOpenExternal, onToggleSelection)
-                }
-            }
         } else {
-            LazyColumn(state = listState) {
-                items(entries, key = { it.uri.toString() }) { entry ->
-                    FileRowV1(entry, entry.uri in selectedUris, entry.uri == focusedEntry?.uri, onOpen, onOpenExternal, onToggleSelection)
-                }
-            }
-        }
-    }
-}
-
-/** Sort controls. Previously the order was hardcoded in DocumentRepository with no UI at all. */
-@Composable
-private fun SortMenu(spec: SortSpec, onChange: (SortSpec) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Sort, stringResource(R.string.browser_sort))
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            SortField.entries.forEach { field ->
-                val active = spec.field == field
-                DropdownMenuItem(
-                    text = {
-                        // Direction is spelled out, not only implied by an arrow: DESIGN.md
-                        // forbids colour or a lone glyph carrying state.
-                        Text(
-                            if (active) "${field.label} · ${spec.direction.label}" else field.label,
-                        )
-                    },
-                    trailingIcon = {
-                        if (active) {
-                            Icon(
-                                if (spec.direction == SortDirection.ASCENDING) {
-                                    Icons.Outlined.ArrowUpward
-                                } else {
-                                    Icons.Outlined.ArrowDownward
-                                },
-                                contentDescription = null,
+            // The listing and its scrollbar share one box, so the scrollbar covers only the
+            // list: not the title bar above it, whose menu it used to sit on top of.
+            val grid = viewMode == ViewMode.GRID
+            val stops = remember(entries, sortSpec) { entryStops(entries, sortSpec) }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (grid) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(104.dp),
+                        state = gridState,
+                        contentPadding = PaddingValues(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(entries, key = { it.uri.toString() }) { entry ->
+                            FileGridCell(
+                                entry = entry,
+                                selecting = selecting,
+                                selected = entry.uri in selectedUris,
+                                onGesture = { onItemGesture(entry, it) },
+                                dimmed = entry.uri in cutUris,
                             )
                         }
+                    }
+                } else {
+                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                        items(entries, key = { it.uri.toString() }) { entry ->
+                            FileListRow(
+                                entry = entry,
+                                selecting = selecting,
+                                selected = entry.uri in selectedUris,
+                                onGesture = { onItemGesture(entry, it) },
+                                dimmed = entry.uri in cutUris,
+                            )
+                        }
+                    }
+                }
+                val scope = rememberCoroutineScope()
+                BrowserScrollbar(
+                    stops = stops,
+                    itemCount = entries.size,
+                    firstVisibleIndex = if (grid) gridState.firstVisibleItemIndex else listState.firstVisibleItemIndex,
+                    scrolling = if (grid) gridState.isScrollInProgress else listState.isScrollInProgress,
+                    // scrollToItem, not the animated variant: the finger is already moving and the
+                    // list must track it rather than chase it.
+                    onScrubTo = { index ->
+                        scope.launch {
+                            if (grid) gridState.scrollToItem(index) else listState.scrollToItem(index)
+                        }
                     },
-                    onClick = { onChange(spec.withField(field)) },
                 )
             }
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.browser_sort_folders_first)) },
-                trailingIcon = {
-                    Checkbox(
-                        checked = spec.foldersFirst,
-                        onCheckedChange = { onChange(spec.copy(foldersFirst = it)) },
-                    )
-                },
-                onClick = { onChange(spec.copy(foldersFirst = !spec.foldersFirst)) },
-            )
         }
     }
 }
@@ -1333,11 +1849,9 @@ private fun SortMenu(spec: SortSpec, onChange: (SortSpec) -> Unit) {
 private fun SearchResults(
     progress: SearchProgress?,
     hits: List<SearchHit>,
+    selecting: Boolean,
     selectedUris: Set<Uri>,
-    focusedEntry: FileEntry?,
-    onOpen: (FileEntry) -> Unit,
-    onOpenExternal: (FileEntry) -> Unit,
-    onToggleSelection: (FileEntry) -> Unit,
+    onItemGesture: (FileEntry, ItemGesture) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Text(
@@ -1366,13 +1880,11 @@ private fun SearchResults(
         }
         LazyColumn {
             items(hits, key = { it.entry.uri.toString() }) { hit ->
-                FileRowV1(
+                FileListRow(
                     entry = hit.entry,
+                    selecting = selecting,
                     selected = hit.entry.uri in selectedUris,
-                    focused = hit.entry.uri == focusedEntry?.uri,
-                    onOpen = onOpen,
-                    onOpenExternal = onOpenExternal,
-                    onToggleSelection = onToggleSelection,
+                    onGesture = { onItemGesture(hit.entry, it) },
                     // Where the file lives, plus the matched line for a content hit -- a result
                     // list without a path is unusable once the search leaves one folder.
                     overline = hit.relativePath,
@@ -1384,92 +1896,6 @@ private fun SearchResults(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun FileRowV1(
-    entry: FileEntry,
-    selected: Boolean,
-    focused: Boolean,
-    onOpen: (FileEntry) -> Unit,
-    onOpenExternal: (FileEntry) -> Unit,
-    onToggleSelection: (FileEntry) -> Unit,
-    overline: String? = null,
-    detail: String? = null,
-) {
-    val label = if (entry.isDirectory) "Folder ${entry.name}" else entry.name
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 62.dp)
-            .combinedClickable(
-                onClick = { onOpen(entry) },
-                onDoubleClick = { if (entry.isDirectory) onOpen(entry) else onOpenExternal(entry) },
-                onLongClick = { onToggleSelection(entry) },
-            )
-            .background(if (selected || focused) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .semantics { contentDescription = label },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked = selected, onCheckedChange = { onToggleSelection(entry) })
-        // Real image/video thumbnails; falls back to a per-type icon. Previously every file in
-        // the list rendered the same handful of static vectors.
-        EntryThumbnail(entry, size = 40.dp)
-        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            if (overline != null) {
-                Text(
-                    overline,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                detail ?: listOfNotNull(
-                    entry.sizeBytes?.let(::formatBytes),
-                    libraryKind(entry.kind),
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun FileCard(
-    entry: FileEntry,
-    selected: Boolean,
-    focused: Boolean,
-    onOpen: (FileEntry) -> Unit,
-    onOpenExternal: (FileEntry) -> Unit,
-    onToggleSelection: (FileEntry) -> Unit,
-) {
-    Surface(
-        color = if (selected || focused) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.height(140.dp).combinedClickable(
-            onClick = { onOpen(entry) },
-            onDoubleClick = { if (entry.isDirectory) onOpen(entry) else onOpenExternal(entry) },
-            onLongClick = { onToggleSelection(entry) },
-        ).semantics { contentDescription = entry.name },
-    ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(verticalAlignment = Alignment.Top) {
-                // Grid cells get a larger thumbnail: it is the whole point of grid view.
-                EntryThumbnail(entry, size = 56.dp)
-                Spacer(Modifier.weight(1f))
-                Checkbox(selected, onCheckedChange = { onToggleSelection(entry) })
-            }
-            Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
 
 @Composable
 private fun SelectionActionBar(
@@ -1478,6 +1904,8 @@ private fun SelectionActionBar(
     canExtract: Boolean,
     canPdfTools: Boolean,
     onPdfTools: () -> Unit,
+    onClipCut: () -> Unit,
+    onClipCopy: () -> Unit,
     onCopy: () -> Unit,
     onMove: () -> Unit,
     onRecycle: () -> Unit,
@@ -1496,8 +1924,12 @@ private fun SelectionActionBar(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text("$count selected", modifier = Modifier.padding(horizontal = 10.dp))
-            ActionButton(Icons.Outlined.ContentCopy, "Copy", onCopy)
-            ActionButton(Icons.Outlined.DriveFileMove, "Move", onMove)
+            // Clipboard first: cut/copy then paste into any folder, in any tab.
+            ActionButton(Icons.Outlined.ContentCut, "Cut", onClipCut)
+            ActionButton(Icons.Outlined.ContentCopy, "Copy", onClipCopy)
+            // The picker-based transfers stay, named for what they do.
+            ActionButton(Icons.Outlined.ContentCopy, "Copy to…", onCopy)
+            ActionButton(Icons.Outlined.DriveFileMove, "Move to…", onMove)
             ActionButton(Icons.Outlined.Delete, "Recycle", onRecycle)
             ActionButton(Icons.Outlined.Edit, "Rename", onRename, canRename)
             ActionButton(Icons.Outlined.Tag, "Tags", onTags)
@@ -1506,6 +1938,36 @@ private fun SelectionActionBar(
             ActionButton(Icons.Outlined.TextSnippet, "Batch rename", onBatchRename)
             ActionButton(Icons.Outlined.PictureAsPdf, "PDF tools", onPdfTools, canPdfTools)
             ActionButton(Icons.Outlined.Share, "Share", onShare)
+            TextButton(onClick = onClear) { Text("Clear") }
+        }
+    }
+}
+
+/**
+ * What is on the clipboard and where it can go. It shows only while nothing is selected, so it
+ * never competes with the selection bar, and it is the same height so the bottom edge does not
+ * jump between the two.
+ */
+@Composable
+private fun PasteBar(
+    clipboard: FileClipboard,
+    busy: Boolean,
+    onPaste: () -> Unit,
+    onClear: () -> Unit,
+) {
+    Surface(tonalElevation = 8.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                (if (clipboard.mode == ClipboardMode.CUT) "Cut: " else "Copied: ") + clipboard.label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+            )
+            ActionButton(Icons.Outlined.ContentPaste, "Paste here", onPaste, enabled = !busy)
             TextButton(onClick = onClear) { Text("Clear") }
         }
     }
@@ -1552,35 +2014,6 @@ private fun BatchRenameDialog(count: Int, onDismiss: () -> Unit, onConfirm: (Str
         text = { OutlinedTextField(prefix, { prefix = it }, label = { Text("Prefix") }) },
         confirmButton = { Button(onClick = { onConfirm(prefix) }, enabled = prefix.isNotBlank()) { Text("Rename") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun RecycleBinDialog(
-    records: List<io.github.mbaliga.fylz.operations.RecycleRecord>,
-    onDismiss: () -> Unit,
-    onRestore: (String) -> Unit,
-    onDelete: (String) -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Recycle Bin") },
-        text = {
-            if (records.isEmpty()) Text("Recycle Bin is empty. Items are never removed automatically.")
-            else LazyColumn(Modifier.height(360.dp)) {
-                items(records, key = { it.itemId }) { record ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                        Text(record.originalDisplayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row {
-                            TextButton(onClick = { onRestore(record.itemId) }) { Text("Restore") }
-                            TextButton(onClick = { onDelete(record.itemId) }) { Text("Delete permanently") }
-                        }
-                        HorizontalDivider()
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
     )
 }
 
@@ -1662,77 +2095,123 @@ private fun formatBytes(bytes: Long): String {
 }
 
 /**
- * The left room: every open location, plus the ways to get another one.
+ * The left room: the common places, and a few select smart entries — nothing else.
  *
- * This replaces the numbered chip row that used to sit above the file list. The chips were a
- * second navigation surface stacked on the first, they mis-aligned on device, and — the deeper
- * problem — they made "which folder am I in" a horizontal scroll through abbreviations. As rows
- * in the word wheel the same locations are readable, and reaching them is the same gesture as
- * everything else in the app.
+ * It used to list every open tab, so it grew with wherever the user had wandered and stopped
+ * being a map of the app. Where you are now is the file tree's job (the top room); this is the
+ * short, stable list people start from: Home, the standard folders, Large files, and the picker.
  *
- * The wheel's `selectedId` uses a sentinel for the home surface rather than a nullable id: the
- * rail always has exactly one focused row, and "no tab open" is a real place in this app (the
- * storage home screen), not the absence of one.
+ * The rail is a word wheel, as in the reference: plain words, the focused one darkest and the
+ * rest fading with distance. No icons, no selection box.
  */
 @Composable
-private fun LocationsRoom(
-    tabs: List<FolderTab>,
-    activeTabId: String?,
-    onSelect: (String) -> Unit,
-    onOpenHome: () -> Unit,
-    onClose: (FolderTab) -> Unit,
-    onAdd: () -> Unit,
+private fun PlacesRoom(
+    places: List<CommonPlace>,
+    selectedId: String,
+    onSelect: (CommonPlace) -> Unit,
+    onMenu: () -> Unit,
 ) {
-    val items = remember(tabs) {
-        buildList {
-            add(WheelItem(HOME_WHEEL_ID, "Home"))
-            tabs.forEach { add(WheelItem(it.id, it.current.name.ifBlank { "Folder" })) }
-            add(WheelItem(ADD_WHEEL_ID, "Add a location…"))
-        }
-    }
-    Column(
+    val items = remember(places) { places.map { WheelItem(it.id, it.label) } }
+    Box(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .statusBarsPadding()
-            .padding(start = 24.dp, end = 16.dp, top = 32.dp, bottom = 32.dp),
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
     ) {
-        WordWheelRail(
-            items = items,
-            selectedId = activeTabId ?: HOME_WHEEL_ID,
-            onSelect = { id ->
-                when (id) {
-                    HOME_WHEEL_ID -> onOpenHome()
-                    ADD_WHEEL_ID -> onAdd()
-                    else -> onSelect(id)
-                }
-            },
-            inkColor = MaterialTheme.colorScheme.onSurface,
-            accentColor = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
-            trailing = { item ->
-                // Only the focused row gets a trailing slot, so closing is offered for the
-                // location you are actually looking at — which is also the only one where
-                // "close" has an unambiguous meaning.
-                tabs.firstOrNull { it.id == item.id }?.let { tab ->
-                    IconButton(onClick = { onClose(tab) }, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            Icons.Outlined.Close,
-                            contentDescription = "Close ${tab.current.name}",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            },
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(start = 24.dp, end = 16.dp, top = 32.dp, bottom = 32.dp),
+        ) {
+            WordWheelRail(
+                items = items,
+                selectedId = selectedId,
+                onSelect = { id -> places.firstOrNull { it.id == id }?.let(onSelect) },
+                inkColor = MaterialTheme.colorScheme.onSurface,
+                accentColor = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        // The reference's header glyph stays top-left when the list is open; here it closes it.
+        IconButton(
+            onClick = onMenu,
+            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(4.dp),
+        ) {
+            Icon(Icons.Outlined.Menu, contentDescription = "Close places")
+        }
+    }
+}
+
+/**
+ * The stack of cards from the reference, outside the focused one.
+ *
+ * The parked card is the focused destination's real pane. Above and below it, the neighbouring
+ * destinations' cards show as slivers, and as the wheel turns the whole stack slides by one
+ * card, so the list on the left and the cards on the right read as one carousel. The geometry is
+ * the shell's own ([LEFT_PARK], [openParkDistance]) so the slivers meet the card exactly.
+ *
+ * Nothing is drawn inside the parked card's own rectangle (that is the live pane), nothing
+ * answers touches, and with the list closed ([openness] 0) nothing is drawn at all.
+ */
+@Composable
+private fun PeekCards(count: Int, focusedIndex: Int, openness: () -> Float) {
+    if (count < 2) return
+    val position by animateFloatAsState(
+        targetValue = focusedIndex.toFloat(),
+        animationSpec = tween(PANE_SLIDE_MS, easing = FastOutSlowInEasing),
+        label = "peek-position",
+    )
+    val scheme = MaterialTheme.colorScheme
+    val tints = remember(scheme) {
+        listOf(
+            scheme.primaryContainer to scheme.tertiaryContainer,
+            scheme.secondaryContainer to scheme.primaryContainer,
+            scheme.tertiaryContainer to scheme.secondaryContainer,
         )
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        val open = openness().coerceIn(0f, 1f)
+        if (open <= 0.001f) return@Canvas
+        val scale = 1f - (1f - LEFT_PARK.scale) * open
+        val cardH = size.height * scale
+        val cardTop = (size.height - cardH) / 2f
+        val cardLeft = size.width * (1f - scale) / 2f + open * openParkDistance(size.width, LEFT_PARK)
+        val gap = size.height * PEEK_GAP_FRACTION * open
+        val pitch = cardH + gap
+        val corner = CornerRadius(LEFT_PARK.cornerDp.dp.toPx() * open)
+        val width = size.width - cardLeft + 2f * corner.x
+
+        fun drawStack(clipTop: Float, clipBottom: Float) {
+            clipRect(left = cardLeft, top = clipTop, right = size.width, bottom = clipBottom) {
+                for (i in 0 until count) {
+                    val top = cardTop + (i - position) * pitch
+                    if (top > clipBottom || top + cardH < clipTop) continue
+                    val (a, b) = tints[i % tints.size]
+                    drawRoundRect(
+                        brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                            colors = listOf(a.copy(alpha = open), b.copy(alpha = open)),
+                            start = Offset(cardLeft, top),
+                            end = Offset(cardLeft + width, top + cardH),
+                        ),
+                        topLeft = Offset(cardLeft, top),
+                        size = Size(width, cardH),
+                        cornerRadius = corner,
+                    )
+                }
+            }
+        }
+        // Above the card and below it: the two margins the card's scale leaves.
+        drawStack(clipTop = 0f, clipBottom = (cardTop - gap).coerceAtLeast(0f))
+        drawStack(clipTop = (cardTop + cardH + gap).coerceAtMost(size.height), clipBottom = size.height)
     }
 }
 
 /** What a row in the tools room does. */
-private enum class ToolsAction { RECYCLE_BIN, REMOTES, WEBDAV, TOOLS, INDEX }
+private enum class ToolsAction { REMOTES, WEBDAV, TOOLS, INDEX }
 
 /**
- * The right room: the app's own tools and settings.
+ * Settings: the app's own tools and appearance, shown in the pane when Settings is the focused
+ * row of the places list.
  *
  * These were all buried in the file browser's overflow menu, which had eleven items and no
  * shape because it mixed "make a folder here" with "open the index manager". They are not
@@ -1743,28 +2222,48 @@ private enum class ToolsAction { RECYCLE_BIN, REMOTES, WEBDAV, TOOLS, INDEX }
  * `MaterialTheme`, and so was this menu's host.
  */
 @Composable
-private fun ToolsRoom(
+private fun SettingsPane(
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
+    tapToPreview: Boolean,
+    onTapToPreviewChange: (Boolean) -> Unit,
+    perFolderView: Boolean,
+    onPerFolderViewChange: (Boolean) -> Unit,
     onAction: (ToolsAction) -> Unit,
 ) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 32.dp),
+            .padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        RoomHeading("Tools")
-        ToolsRow("Recycle Bin") { onAction(ToolsAction.RECYCLE_BIN) }
+        Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 12.dp))
+        RoomHeading("Locations")
         ToolsRow(stringResource(R.string.remotes_title)) { onAction(ToolsAction.REMOTES) }
         ToolsRow("Quick WebDAV listing") { onAction(ToolsAction.WEBDAV) }
+
+        Spacer(Modifier.size(16.dp))
+        RoomHeading("Tools")
         ToolsRow(stringResource(R.string.tools_title)) { onAction(ToolsAction.TOOLS) }
         ToolsRow(stringResource(R.string.tools_index)) { onAction(ToolsAction.INDEX) }
 
-        Spacer(Modifier.size(20.dp))
+        Spacer(Modifier.size(16.dp))
+        RoomHeading("Files")
+        SettingSwitch(
+            title = "Tap to preview",
+            detail = "Tapping a file opens its quick preview instead of the file. A long press then previews and selects it.",
+            checked = tapToPreview,
+            onCheckedChange = onTapToPreviewChange,
+        )
+        SettingSwitch(
+            title = "Remember view for each folder",
+            detail = "Each folder keeps its own list or grid and sort order. Off uses one view everywhere.",
+            checked = perFolderView,
+            onCheckedChange = onPerFolderViewChange,
+        )
+
+        Spacer(Modifier.size(16.dp))
         RoomHeading("Appearance")
         ThemeMode.entries.forEach { mode ->
             val selected = mode == themeMode
@@ -1776,7 +2275,7 @@ private fun ToolsRoom(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // A filled square for the chosen mode rather than a RadioButton: the same
-                // marker the rail uses, so the two rooms read as one app.
+                // marker the rail uses, so the two read as one app.
                 Box(Modifier.size(width = 20.dp, height = 10.dp), contentAlignment = Alignment.CenterStart) {
                     if (selected) {
                         Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary))
@@ -1790,6 +2289,76 @@ private fun ToolsRoom(
                 )
             }
         }
+    }
+}
+
+/** The recycle bin as a pane: what was recycled, and what can come back. */
+@Composable
+private fun RecycleBinPane(
+    records: List<io.github.mbaliga.fylz.operations.RecycleRecord>,
+    onRestore: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
+        Text("Recycle bin", style = MaterialTheme.typography.headlineMedium)
+        Text(
+            if (records.isEmpty()) "Nothing here. Items are never removed automatically."
+            else "${records.size} item${if (records.size == 1) "" else "s"}. Nothing is removed automatically.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+        )
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(records, key = { it.itemId }) { record ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    Text(record.originalDisplayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row {
+                        TextButton(onClick = { onRestore(record.itemId) }) { Text("Restore") }
+                        TextButton(onClick = { onDelete(record.itemId) }) { Text("Delete permanently") }
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The one piece of chrome the launcher and the panes have: the glyph that opens the places list
+ * (the reference's header glyph). It is the same room an edge swipe opens.
+ */
+@Composable
+private fun AppHeader(onMenu: () -> Unit) {
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp)) {
+        IconButton(onClick = onMenu) {
+            Icon(Icons.Outlined.Menu, contentDescription = "Places")
+        }
+    }
+}
+
+/** A pane under the glyph header. */
+@Composable
+private fun PaneScaffold(onMenu: () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        AppHeader(onMenu)
+        Box(Modifier.weight(1f)) { content() }
+    }
+}
+
+@Composable
+private fun SettingSwitch(title: String, detail: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = androidx.compose.ui.semantics.Role.Switch) { onCheckedChange(!checked) }
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -1823,8 +2392,4 @@ private fun ThemeMode.readableLabel(): String = when (this) {
     ThemeMode.DARK -> "Dark"
 }
 
-/** The storage home surface's row in the locations wheel. Not a tab, but a real destination. */
-private const val HOME_WHEEL_ID = "__home__"
 
-/** The picker's row. A verb in a list of nouns, which is why it sits at the end. */
-private const val ADD_WHEEL_ID = "__add__"
