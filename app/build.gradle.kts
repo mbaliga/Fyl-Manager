@@ -9,12 +9,12 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "io.github.mbaliga.fylz"
+        applicationId = "com.asoc.fylz"
         // Hyle's :hyle module (wired below via includeBuild) declares minSdk = 31; a
         // dependency's minSdk can never be lower than its consumer's, so adopting the
         // shared design system means dropping Android 8.0-11 (API 26-30) support.
         minSdk = 31
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1_000_001
         versionName = "1.0.0-alpha01"
 
@@ -22,8 +22,23 @@ android {
         vectorDrawables.useSupportLibrary = true
     }
 
+    // Release signing comes from the environment only (CI secrets / your shell); never from the repo.
+    // Without FYLZ_KEYSTORE_PATH the release build is signed as before (or unsigned).
+    val uploadKsPath = System.getenv("FYLZ_KEYSTORE_PATH")
+    signingConfigs {
+        if (!uploadKsPath.isNullOrBlank()) {
+            create("upload") {
+                storeFile = file(uploadKsPath)
+                storePassword = System.getenv("FYLZ_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("FYLZ_KEY_ALIAS")
+                keyPassword = System.getenv("FYLZ_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfigs.findByName("upload")?.let { signingConfig = it }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

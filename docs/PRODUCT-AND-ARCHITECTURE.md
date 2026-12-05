@@ -6,7 +6,7 @@ volumes and nothing else; the Storage Access Framework is the only route to clou
 and third-party document providers; and network shares are neither. Fylz's architecture is mostly
 a considered answer to that.
 
-- **Package**: `io.github.mbaliga.fylz`
+- **applicationId**: `com.asoc.fylz`; Kotlin package and namespace `io.github.mbaliga.fylz`
 - **UI**: Jetpack Compose, Material 3, `com.asystemofcells:hyle` design tokens
 - **Navigation**: `com.asystemofcells:cell-shell` — the constellation's shared spatial shell
 - **Reliability**: `com.asystemofcells:crash-recovery`
