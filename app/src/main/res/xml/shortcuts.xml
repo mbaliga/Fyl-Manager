@@ -8,7 +8,7 @@
         android:shortcutLongLabel="@string/operation_history_shortcut_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="io.github.mbaliga.fylz"
+            android:targetPackage="com.asoc.fylz"
             android:targetClass="io.github.mbaliga.fylz.OperationHistoryActivity" />
     </shortcut>
     <shortcut
@@ -19,7 +19,7 @@
         android:shortcutLongLabel="@string/post_v1_tools_shortcut_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="io.github.mbaliga.fylz"
+            android:targetPackage="com.asoc.fylz"
             android:targetClass="io.github.mbaliga.fylz.PostV1ToolsActivity" />
     </shortcut>
     <!--
@@ -35,7 +35,7 @@
         android:shortcutLongLabel="@string/index_manager_shortcut_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="io.github.mbaliga.fylz"
+            android:targetPackage="com.asoc.fylz"
             android:targetClass="io.github.mbaliga.fylz.IndexManagerActivity" />
     </shortcut>
 </shortcuts>
