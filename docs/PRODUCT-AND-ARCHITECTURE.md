@@ -7,9 +7,9 @@ and third-party document providers; and network shares are neither. Fylz's archi
 a considered answer to that.
 
 - **Package**: `io.github.mbaliga.fylz`
-- **UI**: Jetpack Compose, Material 3, `dev.aarso:hyle` design tokens
-- **Navigation**: `dev.aarso:cell-shell` — the constellation's shared spatial shell
-- **Reliability**: `dev.aarso:crash-recovery`
+- **UI**: Jetpack Compose, Material 3, `com.asystemofcells:hyle` design tokens
+- **Navigation**: `com.asystemofcells:cell-shell` — the constellation's shared spatial shell
+- **Reliability**: `com.asystemofcells:crash-recovery`
 - **Kotlin**: 2.1.20 (see §5 — this diverges from the rest of the constellation)
 
 ---
@@ -99,7 +99,7 @@ manager with a signed model catalogue for on-device alternatives.
 
 ## 2. Interaction patterns
 
-Fylz uses the **fonebrew spatial pattern** via `dev.aarso:cell-shell` — the same shell, the same
+Fylz uses the **fonebrew spatial pattern** via `com.asystemofcells:cell-shell` — the same shell, the same
 motion constants, as Foto Xplorr. See
 [Foto Xplorr's `fonebrew-navigation.md`](https://github.com/mbaliga/Foto-Xplorr/blob/main/docs/fonebrew-navigation.md)
 for the pattern itself.
@@ -265,7 +265,7 @@ the release runtime dependency tree.
 
 ### Build composition
 
-`dev.aarso:hyle`, `dev.aarso:crash-recovery` and `dev.aarso:cell-shell` are consumed as **git
+`com.asystemofcells:hyle`, `com.asystemofcells:crash-recovery` and `com.asystemofcells:cell-shell` are consumed as **git
 submodules + Gradle `includeBuild` dependency substitution**. The explicit `dependencySubstitution`
 on the Hyle include is load-bearing — Hyle carries a `:crash-recovery` tombstone declaring the
 same coordinate, and declaring any explicit substitution for an included build disables
