@@ -15,7 +15,7 @@ android {
         // shared design system means dropping Android 8.0-11 (API 26-30) support.
         minSdk = 31
         targetSdk = 35
-        versionCode = 1_000_001
+        versionCode = 1_000_010
         versionName = "1.0.0-alpha01"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
