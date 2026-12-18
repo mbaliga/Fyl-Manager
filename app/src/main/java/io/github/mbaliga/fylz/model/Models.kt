@@ -43,8 +43,11 @@ data class FolderTab(
 
 enum class ViewMode {
     LIST,
+    /** Large icons. (Name kept: it is what older builds saved for a folder's view.) */
     GRID,
     DETAILS,
+    /** Small icons: the densest rung of the pinch ladder. Appended so saved values keep their meaning. */
+    SMALL_GRID,
 }
 
 enum class DensityMode {

@@ -1,0 +1,106 @@
+name: Signed release (APK + AAB)
+
+# Builds the release APK and Play bundle from the checked-out ref and signs them with the upload key
+# stored in Actions secrets (FYLZ_UPLOAD_KEYSTORE_B64, FYLZ_UPLOAD_KEYSTORE_PASSWORD,
+# FYLZ_UPLOAD_KEY_ALIAS, FYLZ_UPLOAD_KEY_PASSWORD). Signing happens after the Gradle build with
+# apksigner/jarsigner, so the Gradle project needs no signing config and no secret touches it.
+#
+# Run it from the Actions tab (pick a branch), or it runs on pull requests that change this file.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/signed-release.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signed-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-signed:
+    name: Build and sign release APK + AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      KS_B64: ${{ secrets.FYLZ_UPLOAD_KEYSTORE_B64 }}
+      KS_PASS: ${{ secrets.FYLZ_UPLOAD_KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.FYLZ_UPLOAD_KEY_ALIAS }}
+      KEY_PASS: ${{ secrets.FYLZ_UPLOAD_KEY_PASSWORD }}
+
+    steps:
+      - name: Check signing secrets are present
+        run: |
+          for v in KS_B64 KS_PASS KEY_ALIAS KEY_PASS; do
+            if [ -z "${!v}" ]; then echo "::error::Missing secret for $v (see workflow header)"; exit 1; fi
+          done
+
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android platform
+        run: |
+          set -eo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER" || { echo "sdkmanager not found under $SDK_ROOT" >&2; exit 1; }
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null
+          set -o pipefail
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-36' 'build-tools;36.0.0'
+
+      - name: Set up Gradle 8.14.3
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: true
+
+      - name: Build release APK and bundle (unsigned)
+        run: gradle --no-daemon --stacktrace :app:assembleRelease :app:bundleRelease
+
+      - name: Sign APK and AAB
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          KS="$RUNNER_TEMP/upload.jks"
+          printf '%s' "$KS_B64" | base64 -d > "$KS"
+          mkdir -p dist
+          APK_IN="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          AAB_IN="$(ls app/build/outputs/bundle/release/*.aab | head -n 1)"
+          echo "unsigned inputs: $APK_IN $AAB_IN"
+
+          "$BT/zipalign" -p -f 4 "$APK_IN" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
+            --out dist/fylz-release.apk "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --verbose --print-certs dist/fylz-release.apk | grep -E 'Verifies|certificate (SHA-256|DN)|Number of signers'
+
+          cp "$AAB_IN" dist/fylz-release.aab
+          jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore "$KS" \
+            -storepass:env KS_PASS -keypass:env KEY_PASS dist/fylz-release.aab "$KEY_ALIAS" > /dev/null
+          jarsigner -verify dist/fylz-release.aab | head -n 3
+
+          rm -f "$KS"
+          { echo "### Signed release"; echo; echo "Commit: \`$GITHUB_SHA\`"; echo; echo '```'; (cd dist && sha256sum fylz-release.apk fylz-release.aab); echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload signed APK and AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: fylz-signed-release
+          path: |
+            dist/fylz-release.apk
+            dist/fylz-release.aab
+          if-no-files-found: error
+          retention-days: 30
