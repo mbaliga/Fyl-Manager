@@ -38,5 +38,5 @@ every storage volume and the user's folders in one browsable tree, with:
 
 These are the file-manager operations that the "All files access" permitted-use list names: they
 require direct access to files and folders created by any app, which no single-folder grant or
-media-only API provides. No file content leaves the device; there is no analytics SDK and Fylz
-makes no network request for file data unless the user starts a remote-connection transfer.
+media-only API provides. Fylz contains no analytics or advertising SDK; file content is sent off the device only when the
+user starts a remote-connection transfer (SFTP, SMB, WebDAV, S3) or an optional AI action with their own key.
