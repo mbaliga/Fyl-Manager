@@ -366,6 +366,15 @@ private fun FylzV1Workspace(
     val gridState = rememberLazyGridState()
 
     val activeTab = tabs.firstOrNull { it.id == activeTabId }
+    // How a folder shows what is inside it (its newest files and a count), for the icon and details
+    // levels. Remembered per tree so recomposition does not restart every folder's load.
+    val activeTreeUri = activeTab?.treeUri
+    val folderPreviewLoader: FolderPreviewLoader? = remember(activeTreeUri) {
+        activeTreeUri?.let { tree ->
+            val load: FolderPreviewLoader = { entry -> previewFrom(repository.listChildren(tree, entry.uri)) }
+            load
+        }
+    }
     val folderKey = activeTab?.current?.uri?.toString()
 
     fun clearSelection() {
@@ -1298,9 +1307,7 @@ private fun FylzV1Workspace(
                         query = query,
                         viewMode = viewMode,
                         onDetailRungs = { rungs -> changeView(mode = DetailLadder.stepped(viewMode, rungs)) },
-                        loadFolderPreview = activeTab?.let { tab ->
-                            { entry: FileEntry -> previewFrom(repository.listChildren(tab.treeUri, entry.uri)) }
-                        },
+                        loadFolderPreview = folderPreviewLoader,
                         loading = loading,
                         operationMessage = operationMessage,
                         onOpenStorageRoot = ::openStorageRoot,
