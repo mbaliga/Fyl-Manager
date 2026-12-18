@@ -109,8 +109,8 @@ data class RecentFile(
     val addedMillis: Long? = null,
 )
 
-/** How many of the newest files each collection keeps for its card stack. */
-const val RECENT_PER_CATEGORY = 6
+/** How many of the newest files each collection keeps for its card stack (only the few near the active card are ever drawn, so a long stack costs nothing to hold). */
+const val RECENT_PER_CATEGORY = 60
 
 /**
  * Keeps the [limit] items with the highest key, newest first, without sorting a whole library:

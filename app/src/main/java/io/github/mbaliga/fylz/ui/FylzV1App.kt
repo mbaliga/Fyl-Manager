@@ -165,6 +165,7 @@ import java.util.Locale
 import java.util.UUID
 import androidx.activity.compose.BackHandler
 import io.github.mbaliga.fylz.browse.BrowserPrefs
+import io.github.mbaliga.fylz.browse.DetailLadder
 import io.github.mbaliga.fylz.browse.FolderView
 import io.github.mbaliga.fylz.browse.ItemAction
 import io.github.mbaliga.fylz.browse.ItemGesture
@@ -920,6 +921,9 @@ private fun FylzV1Workspace(
         // card on the right half of the window instead of shrinking to a band behind a scrim,
         // so moving the wheel visibly moves the pane that follows it.
         leftPark = LEFT_PARK,
+        // The pane stays live while the places list is open: it scrolls, swipes and takes taps.
+        // Its leading edge is the way back (as are Back and the menu glyph).
+        leftParkInteractive = true,
         left = {
             PlacesRoom(
                 places = places,
@@ -1100,7 +1104,7 @@ private fun FylzV1Workspace(
                                         onClick = { moreExpanded = false; startScan() },
                                     )
                                     HorizontalDivider()
-                                    listOf(ViewMode.GRID to "Icons", ViewMode.LIST to "List").forEach { (mode, label) ->
+                                    DetailLadder.rungs.map { it to DetailLadder.label(it) }.forEach { (mode, label) ->
                                         DropdownMenuItem(
                                             text = { Text(label) },
                                             leadingIcon = {
@@ -1293,6 +1297,10 @@ private fun FylzV1Workspace(
                         focusedEntry = focusedEntry,
                         query = query,
                         viewMode = viewMode,
+                        onDetailRungs = { rungs -> changeView(mode = DetailLadder.stepped(viewMode, rungs)) },
+                        loadFolderPreview = activeTab?.let { tab ->
+                            { entry: FileEntry -> previewFrom(repository.listChildren(tab.treeUri, entry.uri)) }
+                        },
                         loading = loading,
                         operationMessage = operationMessage,
                         onOpenStorageRoot = ::openStorageRoot,
@@ -1648,6 +1656,8 @@ private fun FileBrowser(
     focusedEntry: FileEntry?,
     query: String,
     viewMode: ViewMode,
+    onDetailRungs: (Int) -> Unit,
+    loadFolderPreview: FolderPreviewLoader?,
     loading: Boolean,
     operationMessage: String?,
     onOpenStorageRoot: (StorageRoot) -> Unit,
@@ -1793,22 +1803,27 @@ private fun FileBrowser(
         } else {
             // The listing and its scrollbar share one box, so the scrollbar covers only the
             // list: not the title bar above it, whose menu it used to sit on top of.
-            val grid = viewMode == ViewMode.GRID
+            val grid = viewMode == ViewMode.GRID || viewMode == ViewMode.SMALL_GRID
             val stops = remember(entries, sortSpec) { entryStops(entries, sortSpec) }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            // The listing and the pinch share one box: pinching anywhere on the listing steps the
+            // level of detail (details, list, large icons, small icons) without touching scrolling.
+            Box(Modifier.weight(1f).fillMaxWidth().pinchToChangeDetail(onDetailRungs)) {
                 if (grid) {
+                    val iconSize = if (viewMode == ViewMode.SMALL_GRID) IconSize.SMALL else IconSize.LARGE
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(104.dp),
+                        columns = GridCells.Adaptive(iconSize.cell),
                         state = gridState,
                         contentPadding = PaddingValues(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(entries, key = { it.uri.toString() }) { entry ->
-                            FileGridCell(
+                            FileIconCell(
                                 entry = entry,
+                                size = iconSize,
                                 selecting = selecting,
                                 selected = entry.uri in selectedUris,
                                 onGesture = { onItemGesture(entry, it) },
+                                loadFolder = loadFolderPreview,
                                 dimmed = entry.uri in cutUris,
                             )
                         }
@@ -1816,13 +1831,24 @@ private fun FileBrowser(
                 } else {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                         items(entries, key = { it.uri.toString() }) { entry ->
-                            FileListRow(
-                                entry = entry,
-                                selecting = selecting,
-                                selected = entry.uri in selectedUris,
-                                onGesture = { onItemGesture(entry, it) },
-                                dimmed = entry.uri in cutUris,
-                            )
+                            if (viewMode == ViewMode.DETAILS) {
+                                FileDetailsRow(
+                                    entry = entry,
+                                    selecting = selecting,
+                                    selected = entry.uri in selectedUris,
+                                    onGesture = { onItemGesture(entry, it) },
+                                    loadFolder = loadFolderPreview,
+                                    dimmed = entry.uri in cutUris,
+                                )
+                            } else {
+                                FileListRow(
+                                    entry = entry,
+                                    selecting = selecting,
+                                    selected = entry.uri in selectedUris,
+                                    onGesture = { onItemGesture(entry, it) },
+                                    dimmed = entry.uri in cutUris,
+                                )
+                            }
                         }
                     }
                 }
@@ -2129,6 +2155,8 @@ private fun PlacesRoom(
                 onSelect = { id -> places.firstOrNull { it.id == id }?.let(onSelect) },
                 inkColor = MaterialTheme.colorScheme.onSurface,
                 accentColor = MaterialTheme.colorScheme.primary,
+                // A round dot, not the shell's default rounded square.
+                marker = { Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -2274,11 +2302,11 @@ private fun SettingsPane(
                     .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // A filled square for the chosen mode rather than a RadioButton: the same
+                // A filled dot for the chosen mode rather than a RadioButton: the same round
                 // marker the rail uses, so the two read as one app.
                 Box(Modifier.size(width = 20.dp, height = 10.dp), contentAlignment = Alignment.CenterStart) {
                     if (selected) {
-                        Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary))
+                        Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                     }
                 }
                 Text(
