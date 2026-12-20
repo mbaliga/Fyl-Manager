@@ -10,3 +10,14 @@ declare module "libheif-js/wasm-bundle" {
   const libheif: { HeifDecoder: new () => { decode(data: Uint8Array): HeifImage[] } };
   export default libheif;
 }
+declare module "occt-import-js" {
+  interface OcctMesh {
+    name?: string; color?: number[];
+    attributes: { position: { array: ArrayLike<number> }; normal?: { array: ArrayLike<number> } };
+    index: { array: ArrayLike<number> };
+  }
+  interface OcctResult { success: boolean; root: { name: string; meshes: number[]; children: OcctResult["root"][] }; meshes: OcctMesh[] }
+  interface Occt { ReadStepFile(content: Uint8Array, params: Record<string, unknown> | null): OcctResult }
+  const init: (opts?: { locateFile?: (f: string) => string }) => Promise<Occt>;
+  export default init;
+}

@@ -168,7 +168,7 @@ export const EXT_MIME: Record<string, string> = {
   jar: "application/java-archive", apk: "application/vnd.android.package-archive",
   ttf: "font/ttf", otf: "font/otf", woff: "font/woff", woff2: "font/woff2",
   sqlite: "application/vnd.sqlite3", db: "application/vnd.sqlite3", sqlite3: "application/vnd.sqlite3",
-  glb: "model/gltf-binary", gltf: "model/gltf+json", obj: "model/obj", stl: "model/stl", ply: "model/ply",
+  glb: "model/gltf-binary", gltf: "model/gltf+json", obj: "model/obj", stl: "model/stl", ply: "model/ply", step: "model/step", stp: "model/step",
   geojson: "application/geo+json", gpx: "application/gpx+xml", kml: "application/vnd.google-earth.kml+xml",
   ics: "text/calendar", vcf: "text/vcard", ipynb: "application/x-ipynb+json", eml: "message/rfc822", mbox: "application/mbox",
   cr2: "image/x-canon-cr2", nef: "image/x-nikon-nef", arw: "image/x-sony-arw", dng: "image/x-adobe-dng",
@@ -198,6 +198,11 @@ export function extOf(name: string): string {
 }
 
 // ---------------------------------------------------------------- text sniff
+
+/** STEP (ISO 10303-21) physical files start with the `ISO-10303-21;` header (optional leading whitespace / comments are not allowed by the standard). */
+export function isStepHeader(text: string): boolean {
+  return /^ISO-10303-21\s*;/.test(text);
+}
 
 export interface TextSniff { isText: boolean; encoding?: string }
 
@@ -361,8 +366,9 @@ export async function detectFromHead(src: FileSource, head: Uint8Array): Promise
   // SVG sniff for extension-less files
   if (!mime && sn.isText) info.detected = "text/plain";
   if (info.isText && (info.detected === "text/plain" || !info.detected)) {
-    const t = new TextDecoder("utf-8").decode(head.subarray(0, 512)).trimStart();
-    if (/^<svg[\s>]|^<\?xml[^>]*\?>\s*<svg/i.test(t)) { info.detected = "image/svg+xml"; info.detectedExt = "svg"; }
+    const t = new TextDecoder("utf-8").decode(head.subarray(0, 512)).replace(/^\uFEFF/, "").trimStart();
+    if (isStepHeader(t)) { info.detected = "model/step"; info.detectedExt = ext === "stp" ? "stp" : "step"; }
+    else if (/^<svg[\s>]|^<\?xml[^>]*\?>\s*<svg/i.test(t)) { info.detected = "image/svg+xml"; info.detectedExt = "svg"; }
     else if (/^<!doctype html|^<html[\s>]/i.test(t)) { info.detected = "text/html"; info.detectedExt = "html"; }
     else if (/^<\?xml/i.test(t)) { info.detected = "application/xml"; info.detectedExt = "xml"; }
     else if (/^\s*[{[]/.test(t) && ext === "") { info.detected = "application/json"; info.detectedExt = "json"; }

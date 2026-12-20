@@ -41,6 +41,7 @@ ones. It runs standalone as a PWA and is embedded in the Fylz Android file manag
 | SQLite database | sqlite, sqlite3, db | L3 Render | view ≤ 128 MB | — |
 | EPUB book | epub | L3 Render | view ≤ 256 MB | — |
 | 3D model | glb, gltf, obj, stl, ply | L3 Render | view ≤ 256 MB | — |
+| STEP CAD model | step, stp | L3 Render | view ≤ 128 MB | LGPL-2.1 (occt-import-js / Open CASCADE, lazy-loaded) |
 | RAW photo | cr2, nef, arw, dng, orf, rw2, raf, … | L3 Render | view ≤ 512 MB | — |
 | Geo plot | geojson, gpx, kml | L3 Render | view ≤ 64 MB | — |
 | Calendar / contacts | ics, vcf | L2 Structure | — | — |

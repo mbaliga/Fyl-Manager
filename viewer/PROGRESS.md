@@ -22,11 +22,15 @@ Resume from here. Work lives in `viewer/`. Check: `npm run build && npm test && 
 - **Phase 3** — heic (libheif WASM, LGPL, flagged), sqlite (sql.js, read-only SQL console), epub, 3D (glb/gltf/obj/stl/ply), RAW preview + EXIF,
   geo (geojson/gpx/kml SVG plot), ics/vcf cards, ipynb, eml/mbox (attachments open recursively), apk/jar summary. Fixtures + unit + e2e for each.
 
+- **STEP viewer** — `step` plugin (occt-import-js WASM in a worker; orbit/zoom/reset/wireframe, parts list with visibility/isolate, bbox in mm + triangle/part stats, progress + cancel, ViewerError fallbacks),
+  `model/step` detection incl. header sniff, generated fixture `assembly.step` (`scripts/step-gen.ts`), unit tests `test/step.test.ts`, e2e `e2e/phase5.spec.ts`. LGPL-flagged, see DECISIONS 24–29.
+
 ## Next
 - Nothing blocking. Ideas: HTML sandbox preview, RAR fixture, password-protected PDF/zip prompts, real-device validation of the Android bridge.
 - Phase 3 plugins (heic, sqlite, epub, 3d, raw, geo, ics/vcf, ipynb, eml/mbox, apk/jar).
 - Phase 4: PWA (manifest, service worker, launchQueue, share target), mock Fylz host page + e2e, docs, Kotlin stub.
 
 ## Known issues
+- STEP: very large assemblies (≥ 50 MB or tens of thousands of parts) can take minutes / lots of RAM to tessellate; per-face colours, PMI/annotations and IGES/BREP are not supported.
 - No RAR fixture (cannot generate one here); RAR support relies on libarchive.js and is untested.
 - sample.7z is a committed hand-made fixture (py7zr); libarchive's 7z writer output was unreadable.

@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => { await page.goto("/"); });
 
 const TABLE: [string, string, number][] = [
   ["data.sqlite", "sqlite", 3], ["book.epub", "epub", 3], ["photo.heic", "heic", 3], ["tri.glb", "model3d", 3], ["cube.obj", "model3d", 3],
-  ["pyramid.stl", "model3d", 3], ["tri.ply", "model3d", 3], ["shot.dng", "raw", 3], ["shapes.geojson", "geo", 3], ["track.gpx", "geo", 3],
+  ["pyramid.stl", "model3d", 3], ["assembly.step", "step", 3], ["tri.ply", "model3d", 3], ["shot.dng", "raw", 3], ["shapes.geojson", "geo", 3], ["track.gpx", "geo", 3],
   ["places.kml", "geo", 3], ["events.ics", "cal", 2], ["people.vcf", "cal", 2], ["analysis.ipynb", "ipynb", 3], ["message.eml", "mail", 2],
   ["inbox.mbox", "mail", 2], ["lib.jar", "package", 2], ["app.apk", "package", 2],
 ];

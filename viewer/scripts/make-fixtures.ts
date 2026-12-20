@@ -10,6 +10,7 @@ import { zipSync, gzipSync, strToU8 } from "fflate";
 import { PNG } from "pngjs";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import * as XLSX from "xlsx";
+import { generateStep, FIXTURE_PARTS } from "./step-gen";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const FIX = join(here, "..", "test", "fixtures");
@@ -232,7 +233,9 @@ out("sample.txt.gz", gzipSync(strToU8("gzip payload text\n".repeat(20))));
 
   // 3D
   out("cube.obj", "o cube\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 1 2 3\nf 1 3 4\nf 5 6 7\nf 5 7 8\nf 1 2 6\nf 1 6 5\nf 2 3 7\nf 2 7 6\nf 3 4 8\nf 3 8 7\nf 4 1 5\nf 4 5 8\n");
-  out("pyramid.stl", "solid pyramid\n" + [[[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 0, 0], [1, 0, 0], [0, 0, 1]], [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[0, 0, 0], [0, 1, 0], [0, 0, 1]]].map((t) => `facet normal 0 0 1\n outer loop\n${t.map((v) => `  vertex ${v.join(" ")}`).join("\n")}\n endloop\nendfacet\n`).join("") + "endsolid pyramid\n");
+  // STEP AP214 assembly (box + cylinder, mm); verified to load in occt-import-js (see test/step.test.ts)
+out("assembly.step", generateStep("Fylz Assembly", FIXTURE_PARTS, "assembly.step"));
+out("pyramid.stl", "solid pyramid\n" + [[[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 0, 0], [1, 0, 0], [0, 0, 1]], [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[0, 0, 0], [0, 1, 0], [0, 0, 1]]].map((t) => `facet normal 0 0 1\n outer loop\n${t.map((v) => `  vertex ${v.join(" ")}`).join("\n")}\n endloop\nendfacet\n`).join("") + "endsolid pyramid\n");
   out("tri.ply", "ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\nelement face 2\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n3 0 1 2\n3 0 2 3\n");
   {
     const bin = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);

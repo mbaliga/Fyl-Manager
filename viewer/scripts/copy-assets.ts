@@ -9,6 +9,10 @@ const pub = (p: string) => join(root, "public", p);
 rmSync(pub("libarchive"), { recursive: true, force: true });
 rmSync(pub("pdfjs"), { recursive: true, force: true });
 rmSync(pub("sqljs"), { recursive: true, force: true });
+rmSync(pub("occt"), { recursive: true, force: true });
+mkdirSync(pub("occt"), { recursive: true });
+// LGPL-2.1 Open CASCADE (occt-import-js), loaded lazily by the STEP worker; licence texts ship beside it.
+for (const f of ["occt-import-js.wasm", "license.occt-import-js.txt", "license.occt.txt"]) cpSync(nm(`occt-import-js/dist/${f}`), pub(`occt/${f}`));
 mkdirSync(pub("sqljs"), { recursive: true });
 cpSync(nm("sql.js/dist/sql-wasm-browser.wasm"), pub("sqljs/sql-wasm-browser.wasm"));
 mkdirSync(pub("libarchive"), { recursive: true });
