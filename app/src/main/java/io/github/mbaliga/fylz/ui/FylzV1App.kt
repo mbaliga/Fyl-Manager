@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -1834,6 +1835,7 @@ private fun FileBrowser(
                                 dimmed = entry.uri in cutUris,
                             )
                         }
+                        item(span = { GridItemSpan(maxLineSpan) }) { ItemCountFooter(entries.size) }
                     }
                 } else {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
@@ -1857,6 +1859,7 @@ private fun FileBrowser(
                                 )
                             }
                         }
+                        item { ItemCountFooter(entries.size) }
                     }
                 }
                 val scope = rememberCoroutineScope()

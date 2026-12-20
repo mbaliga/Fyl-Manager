@@ -49,9 +49,9 @@ class BrowserPrefs(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences("fylz_browser", Context.MODE_PRIVATE)
 
-    /** Tap opens the quick preview instead of the file (long press then previews and selects). */
+    /** Tap opens the quick preview instead of handing the file to another app (long press then previews and selects). On by default: the preview shows what is inside, and has an Open button. */
     var tapToPreview: Boolean
-        get() = prefs.getBoolean(KEY_TAP_TO_PREVIEW, false)
+        get() = prefs.getBoolean(KEY_TAP_TO_PREVIEW, true)
         set(value) { prefs.edit().putBoolean(KEY_TAP_TO_PREVIEW, value).apply() }
 
     /** Remember list/grid and sort for each folder; off means one view for every folder. */
