@@ -55,8 +55,16 @@ fun PreviewPane(
     onEditorValueChange: (String) -> Unit,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Embedded in the quick-preview card: the card owns the title and the actions, so this pane
+     * draws no header of its own (the file's name used to appear twice) and lets pictures and
+     * video run edge to edge. [editing] then comes from the card's own Edit button.
+     */
+    embedded: Boolean = false,
+    editing: Boolean? = null,
 ) {
-    var editing by remember(entry?.uri) { mutableStateOf(false) }
+    var editingLocal by remember(entry?.uri) { mutableStateOf(false) }
+    val editing = editing ?: editingLocal
 
     Surface(modifier = modifier, color = MaterialTheme.colorScheme.surface) {
         if (entry == null) {
@@ -66,8 +74,13 @@ fun PreviewPane(
         val descriptor = remember(entry.name, entry.mimeType, entry.kind) {
             FileFormatRegistry.describe(entry.name, entry.mimeType, entry.kind)
         }
-        Column(Modifier.fillMaxSize()) {
-            Row(
+        // Pictures and video fill the card; everything else sits below the card's title strip.
+        val bleed = embedded && (
+            descriptor.family == PreviewFamily.IMAGE || descriptor.family == PreviewFamily.VIDEO ||
+                descriptor.family == PreviewFamily.AUDIO
+            )
+        Column(Modifier.fillMaxSize().padding(top = if (embedded && !bleed) 60.dp else 0.dp)) {
+            if (!embedded) Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -81,7 +94,7 @@ fun PreviewPane(
                     )
                 }
                 if (FileType.isEditable(entry.kind)) {
-                    FilledTonalButton(onClick = { editing = !editing }) {
+                    FilledTonalButton(onClick = { editingLocal = !editingLocal }) {
                         Icon(Icons.Outlined.Edit, contentDescription = null)
                         Text(if (editing) "Preview" else "Edit", Modifier.padding(start = 6.dp))
                     }
@@ -94,7 +107,7 @@ fun PreviewPane(
                 }
                 ExternalOpenButton(entry)
             }
-            HorizontalDivider()
+            if (!embedded) HorizontalDivider()
 
             when {
                 loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -115,10 +128,10 @@ fun PreviewPane(
                     if (textTruncated) TruncationNotice()
                     MonospaceTextPreview(textContent, Modifier.fillMaxSize())
                 }
-                descriptor.family == PreviewFamily.IMAGE -> RichImagePreview(entry, Modifier.fillMaxSize())
+                descriptor.family == PreviewFamily.IMAGE -> RichImagePreview(entry, Modifier.fillMaxSize(), contentPadding = if (embedded) 0.dp else 12.dp)
                 descriptor.family == PreviewFamily.PDF -> PdfPagerPreview(entry, descriptor, Modifier.fillMaxSize())
                 descriptor.family == PreviewFamily.AUDIO || descriptor.family == PreviewFamily.VIDEO ->
-                    MediaFilePreview(entry, descriptor, Modifier.fillMaxSize())
+                    MediaFilePreview(entry, descriptor, Modifier.fillMaxSize(), embedded = embedded)
                 descriptor.family == PreviewFamily.FONT -> FontFilePreview(entry, descriptor, Modifier.fillMaxSize())
                 descriptor.extension in SEMANTIC_ZIP_DOCUMENTS ->
                     ZipDocumentPreview(entry, descriptor, Modifier.fillMaxSize())

@@ -154,7 +154,7 @@ import io.github.mbaliga.fylz.search.SearchQuery
 import io.github.mbaliga.fylz.storage.StorageAccess
 import io.github.mbaliga.fylz.storage.StorageRoot
 import io.github.mbaliga.fylz.ui.components.EntryThumbnail
-import io.github.mbaliga.fylz.ui.components.FloatingPreviewPane
+import io.github.mbaliga.fylz.ui.components.QuickPreviewCard
 import io.github.mbaliga.fylz.ui.components.PreviewPane
 import io.github.mbaliga.fylz.ui.theme.FylzTheme
 import io.github.mbaliga.fylz.util.FileType
@@ -1410,34 +1410,39 @@ private fun FylzV1Workspace(
         }
         }
 
-        if (!wide && focusedEntry != null && previewMode != PreviewMode.HIDDEN) {
-            FloatingPreviewPane(
-                onDock = { focusedEntry = null },
-                onClose = { focusedEntry = null },
-            ) {
-                Column(Modifier.fillMaxSize()) {
-                    focusedEntry?.let { entry ->
-                        QuickPreviewBar(
-                            entry = entry,
-                            selected = entry.uri in selectedUris,
-                            onOpen = { openExternal(entry) },
-                            onToggleSelect = { selecting = true; toggleSelected(entry) },
-                            onClose = { focusedEntry = null },
-                        )
-                    }
+        if (!wide && previewMode != PreviewMode.HIDDEN) {
+            focusedEntry?.let { entry ->
+                var editingPreview by remember(entry.uri) { mutableStateOf(false) }
+                QuickPreviewCard(
+                    entry = entry,
+                    selected = entry.uri in selectedUris,
+                    editable = io.github.mbaliga.fylz.util.FileType.isEditable(entry.kind),
+                    editing = editingPreview,
+                    onToggleEdit = { editingPreview = !editingPreview },
+                    onSave = {
+                        scope.launch {
+                            runCatching { repository.writeText(entry.uri, editorValue) }
+                                .onSuccess { previewText = editorValue; toast("Saved") }
+                                .onFailure { toast(it.message ?: "Unable to save") }
+                        }
+                    },
+                    onOpen = { openExternal(entry) },
+                    onToggleSelect = { selecting = true; toggleSelected(entry) },
+                    onClose = { focusedEntry = null },
+                ) {
                     PreviewPane(
-                        entry = focusedEntry,
+                        entry = entry,
                         textContent = previewText,
                         textTruncated = previewTruncated,
                         loading = previewLoading,
                         editorValue = editorValue,
                         onEditorValueChange = { editorValue = it },
                         onSave = {
-                            focusedEntry?.let { entry ->
-                                scope.launch { repository.writeText(entry.uri, editorValue) }
-                            }
+                            scope.launch { repository.writeText(entry.uri, editorValue) }
                         },
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        modifier = Modifier.fillMaxSize(),
+                        embedded = true,
+                        editing = editingPreview,
                     )
                 }
             }
