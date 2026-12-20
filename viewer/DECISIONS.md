@@ -40,3 +40,17 @@ Judgement calls made while building, newest last. The owner reviews these at the
 21. **SQLite** opens read-only in practice: `PRAGMA query_only=ON` plus a single-statement SELECT/WITH/PRAGMA/EXPLAIN filter for the console. Tables show the first 100,000 rows in the virtualized grid.
 22. **HTML files** open in the text editor (source). A rendered preview would need the sandbox pipeline; "Open as…" does not offer it yet.
 23. **WebGL** is required for 3D; without it the session falls back to Hex with a notice.
+24. **STEP (ISO 10303-21) viewing** uses `occt-import-js` (Open CASCADE → WASM, **LGPL-2.1**; flagged in `LICENSES.md` and on the plugin descriptor like heic). It lives only in
+    `src/workers/step.worker.ts` (lazy worker chunk, ~21 KB gz) plus `public/occt/occt-import-js.wasm` (7.6 MB, copied by `scripts/copy-assets.ts`, precached by the service worker,
+    loaded via `locateFile`, CSP unchanged because `'wasm-unsafe-eval'` was already present). The initial bundle is unaffected (24.9 KB gz).
+    Cost of precaching: first install of the PWA downloads +7.6 MB (≈2 MB compressed); accepted so STEP works offline like the other WASM plugins.
+25. **STEP detection:** `.step`/`.stp` map to `model/step`, and any text file (any/no extension) whose first bytes are `ISO-10303-21;` is sniffed to `model/step`. Plugin `step`: confidence 0.93, level 3,
+    view limit 128 MB; Text and Hex remain in "Open as…". Not editable (L3).
+26. **Tessellation parameters:** `linearUnit: millimeter`, `linearDeflectionType: bounding_box_ratio`, `linearDeflection: 0.001`, `angularDeflection: 0.5` (`STEP_PARAMS` in `src/plugins/step/helpers.ts`).
+    0.001 of the bbox gives visibly smooth cylinders while a 2 MB / 400-part assembly still tessellates in ~5 s; 0.002 is ~2× fewer triangles if a device is slow. A ratio (not absolute mm) keeps
+    tiny and huge models equally interactive.
+27. **STEP progress/cancel:** `ReadStepFile` is synchronous inside the worker and reports no percentage, so the UI shows phase text ("Loading CAD engine…", "Tessellating…") and an elapsed timer; Cancel (or closing the file)
+    terminates the worker. A 5-minute watchdog and worker crashes (OOM) end in a `ViewerError`, so the session falls back to Hex with a notice instead of hanging. Cancel also falls back to Hex ("Cancelled").
+28. **STEP colours:** occt-import-js returns linear-sRGB values, so they are applied with `Color.setRGB` (no gamma conversion). Per-face colours (`brep_faces`) are ignored; the mesh colour is used. Units are always converted to mm by occt.
+29. **Parts list** = node hierarchy of the STEP product structure, flattened with indentation: checkbox toggles visibility (groups toggle all descendants, tri-state), click highlights (emissive tint), double-click / "Isolate" hides everything else, "Show all" resets.
+    On ≤ 640 px screens the panel is a bottom sheet that can be collapsed.

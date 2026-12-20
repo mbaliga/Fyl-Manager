@@ -9,6 +9,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -123,23 +124,31 @@ internal fun rememberFolderPreview(entry: FileEntry, load: FolderPreviewLoader?)
  * type icons are kept only for folders and files nothing can picture.
  */
 @Composable
-internal fun RichThumb(entry: FileEntry, size: Dp, modifier: Modifier = Modifier) {
-    val corner = size * 0.14f
+internal fun RichThumb(entry: FileEntry, size: Dp, modifier: Modifier = Modifier, height: Dp = size) {
+    val corner = minOf(size, height) * 0.1f
+    val scheme = MaterialTheme.colorScheme
+    // A page-shaped card with a hairline edge, as in the system file apps: pictures and documents
+    // read as objects, not as loose rectangles.
+    val frame = modifier
+        .size(size, height)
+        .clip(RoundedCornerShape(corner))
+        .background(scheme.surfaceContainerHigh)
+        .border(0.75.dp, scheme.outlineVariant, RoundedCornerShape(corner))
     when {
         entry.isDirectory -> EntryThumbnail(entry, size, modifier)
         entry.kind == EntryKind.IMAGE -> AsyncImage(
             model = entry.uri,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = modifier.size(size).clip(RoundedCornerShape(corner)),
+            modifier = frame,
         )
         else -> {
             val category = remember(entry.mimeType, entry.name) { StorageClassifier.classify(entry.mimeType, entry.name) }
             if (category == null) {
-                EntryThumbnail(entry, size, modifier)
+                Box(frame, contentAlignment = Alignment.Center) { EntryThumbnail(entry, minOf(size, height) * 0.7f) }
             } else {
                 val file = remember(entry.uri) { RecentFile(entry.uri, entry.name, entry.mimeType) }
-                Box(modifier.size(size).clip(RoundedCornerShape(corner))) {
+                Box(frame) {
                     // The page is laid out in a 112-unit-wide card; this is that unit at [size].
                     RecentFace(FolderCardContent.Recent(file, category), size / 112f)
                 }
@@ -210,7 +219,7 @@ internal fun FileDetailsRow(
         if (entry.isDirectory) {
             FolderIcon(cards = preview?.cards.orEmpty(), fanned = false, modifier = Modifier.width(84.dp))
         } else {
-            RichThumb(entry, size = 76.dp)
+            RichThumb(entry, size = 62.dp, height = 78.dp)
         }
         Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -240,10 +249,15 @@ internal fun FileDetailsRow(
 }
 
 /** How big an icon cell is: the two grid rungs of the ladder. */
-internal enum class IconSize(val cell: Dp, val picture: Dp, val nameLines: Int, val showCaption: Boolean) {
-    LARGE(cell = 120.dp, picture = 96.dp, nameLines = 2, showCaption = true),
-    SMALL(cell = 76.dp, picture = 52.dp, nameLines = 1, showCaption = false),
+internal enum class IconSize(val cell: Dp, val pictureW: Dp, val pictureH: Dp, val nameLines: Int, val showCaption: Boolean) {
+    LARGE(cell = 112.dp, pictureW = 80.dp, pictureH = 104.dp, nameLines = 2, showCaption = true),
+    SMALL(cell = 76.dp, pictureW = 46.dp, pictureH = 56.dp, nameLines = 1, showCaption = false),
 }
+
+private fun entryDate(entry: FileEntry, zone: ZoneId = ZoneId.systemDefault()): String? =
+    entry.lastModifiedMillis?.takeIf { it > 0L }?.let {
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withZone(zone).format(Instant.ofEpochMilli(it))
+    }
 
 /**
  * One cell of the icon levels. A file is its own picture; a folder is the layered folder icon
@@ -285,11 +299,11 @@ internal fun FileIconCell(
             },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(size.cell - 8.dp, size.picture + 6.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(size.cell - 8.dp, size.pictureH + 6.dp), contentAlignment = Alignment.Center) {
             if (entry.isDirectory) {
-                FolderIcon(cards = preview?.cards.orEmpty(), fanned = pressed, modifier = Modifier.width(size.picture))
+                FolderIcon(cards = preview?.cards.orEmpty(), fanned = pressed, modifier = Modifier.width(size.pictureW + 14.dp))
             } else {
-                RichThumb(entry, size = size.picture)
+                RichThumb(entry, size = size.pictureW, height = size.pictureH)
             }
             if (selecting) {
                 SelectionMark(
@@ -312,14 +326,15 @@ internal fun FileIconCell(
                 .padding(horizontal = 4.dp, vertical = 1.dp),
         )
         if (size.showCaption) {
-            val caption = if (entry.isDirectory) {
-                preview?.let { if (it.itemCount == 1) "1 item" else "${it.itemCount} items" } ?: entryDetail(entry)
+            // Date on one line, size (or how many items a folder holds) on the next: quiet, aligned.
+            val second = if (entry.isDirectory) {
+                preview?.let { if (it.itemCount == 1) "1 item" else "${it.itemCount} items" }
             } else {
-                entryDetail(entry)
+                entry.sizeBytes?.let(::formatStorageBytes)
             }
-            if (caption.isNotEmpty()) {
+            listOfNotNull(entryDate(entry), second).forEach { line ->
                 Text(
-                    caption,
+                    line,
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -374,4 +389,16 @@ internal fun Modifier.pinchToChangeDetail(onRungs: (Int) -> Unit): Modifier {
             } while (event.changes.any { it.pressed })
         }
     }
+}
+
+/** "47 items" at the foot of a listing, quiet and centred. */
+@Composable
+internal fun ItemCountFooter(count: Int, modifier: Modifier = Modifier) {
+    Text(
+        if (count == 1) "1 item" else "$count items",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = modifier.fillMaxWidth().padding(vertical = 18.dp),
+    )
 }

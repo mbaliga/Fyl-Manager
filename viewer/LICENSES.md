@@ -22,12 +22,13 @@ The core is open source (Apache-2.0).
 | libarchive.js (+ libarchive WASM, BSD) | MIT | 7z/rar/bz2/xz archives |
 | yaml | ISC | YAML validation / tree |
 | smol-toml | BSD-3-Clause | TOML validation / tree |
-| three | MIT | 3D models |
+| three | MIT | 3D models, STEP viewer |
 
 Flagged (LGPL, lazy-loaded, optional):
 
 | Package | Licence | Where | Notes |
 |---|---|---|---|
 | libheif-js (libheif compiled to WASM) | **LGPL-3.0** | only in the lazily loaded `heic` plugin chunk (`src/plugins/heic/view.ts`) | Not part of the initial bundle. Source is unmodified from npm; the chunk is a separate file in `dist/assets/` that can be replaced by a relinked build. Remove the plugin from `src/plugins/index.ts` to ship without it. |
+| occt-import-js 0.0.23 (Open CASCADE Technology compiled to WASM) | **LGPL-2.1** (package licence; OCCT itself is LGPL-2.1 with the OCCT exception; texts in `public/occt/license.*.txt`, copied from the package) | only in the lazily created `step` worker chunk (`dist/assets/step.worker-*.js`) and `dist/occt/occt-import-js.wasm` (`src/workers/step.worker.ts`, `src/plugins/step/`) | Not part of the initial bundle; never loaded unless a STEP file is opened. Unmodified npm package; the WASM is a separate file that can be replaced by a relinked build. Remove `stepPlugin` from `src/plugins/index.ts` (and the `occt` lines in `scripts/copy-assets.ts`) to ship without it. No dependencies of its own. |
 
 Run `npx license-checker --summary` (or inspect `package-lock.json`) when adding dependencies.

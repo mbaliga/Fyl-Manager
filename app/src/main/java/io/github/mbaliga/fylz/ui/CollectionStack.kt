@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,7 +48,9 @@ import androidx.compose.ui.zIndex
 import io.github.mbaliga.fylz.ui.places.CollectionStackSpec
 import io.github.mbaliga.fylz.ui.places.RecentFile
 import io.github.mbaliga.fylz.ui.places.StorageCategory
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -81,6 +85,18 @@ internal fun CollectionStack(
         // A new set of files (the collection changed) starts back at the newest.
         LaunchedEffect(items.firstOrNull()?.uri) { position.snapTo(0f) }
 
+        // Load the pictures a swipe or two ahead, so a card sliding in already has its face instead
+        // of popping from a plain page to a thumbnail.
+        val context = LocalContext.current
+        val nearest = position.value.roundToInt()
+        LaunchedEffect(items, nearest) {
+            val from = (nearest - 2).coerceAtLeast(0)
+            val to = (nearest + 5).coerceAtMost(lastIndex)
+            withContext(Dispatchers.IO) {
+                for (i in from..to) FileThumbnails.load(context, items[i], category)
+            }
+        }
+
         val dragState = rememberDraggableState { delta ->
             scope.launch { position.snapTo((position.value - delta / stepPx).coerceIn(0f, lastIndex.toFloat())) }
         }
@@ -110,8 +126,10 @@ internal fun CollectionStack(
         ) {
             items.forEachIndexed { index, file ->
                 // Only the cards that can be seen are composed: a collection may hold thousands.
+                // Keyed by file so a card keeps its own picture and state as neighbours enter and
+                // leave; positional identity made cards inherit each other's thumbnails mid-swipe.
                 if (abs(index - position.value) < spec.VISIBLE_DISTANCE) {
-                    StackCard(file, category, index, position.value, unit, unitPx)
+                    key(file.uri) { StackCard(file, category, index, position.value, unit, unitPx) }
                 }
             }
         }

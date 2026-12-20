@@ -17,6 +17,7 @@ import { heicPlugin } from "./heic";
 import { sqlitePlugin } from "./sqlite";
 import { epubPlugin } from "./epub";
 import { model3dPlugin } from "./model3d";
+import { stepPlugin } from "./step";
 import { rawPlugin } from "./raw";
 import { geoPlugin } from "./geo";
 import { calPlugin } from "./cal";
@@ -28,7 +29,7 @@ import { packagePlugin } from "./package";
 export const ALL_PLUGINS = [
   infoPlugin, textPlugin, hexPlugin, markdownPlugin, jsonPlugin, csvPlugin, imagePlugin, mediaPlugin,
   pdfPlugin, archivePlugin, docxPlugin, sheetPlugin, pptxPlugin, fontPlugin,
-  heicPlugin, sqlitePlugin, epubPlugin, model3dPlugin, rawPlugin, geoPlugin, calPlugin, ipynbPlugin, mailPlugin, packagePlugin,
+  heicPlugin, sqlitePlugin, epubPlugin, model3dPlugin, stepPlugin, rawPlugin, geoPlugin, calPlugin, ipynbPlugin, mailPlugin, packagePlugin,
 ];
 
 export function createRegistry(): Registry {

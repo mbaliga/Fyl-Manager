@@ -247,15 +247,17 @@ private fun CardLayer(
 @Composable
 internal fun RecentFace(content: FolderCardContent.Recent, unit: Dp) {
     val context = LocalContext.current
+    // Keyed on the file: when a card is reused for another file the producer runs again and must
+    // REPLACE the old picture (it used to keep a non-null one, so a recycled card briefly showed the
+    // previous file's thumbnail, which is the flicker seen while swiping a stack).
     val bitmap by androidx.compose.runtime.produceState(
         initialValue = FileThumbnails.cached(content.file),
         key1 = content.file.uri,
     ) {
-        if (value == null) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        value = FileThumbnails.cached(content.file)
+            ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 FileThumbnails.load(context, content.file, content.category)
             }
-        }
     }
     val thumb = bitmap
     if (thumb != null) {

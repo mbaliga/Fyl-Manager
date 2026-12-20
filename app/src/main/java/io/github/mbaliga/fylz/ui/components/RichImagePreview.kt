@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -27,7 +28,8 @@ import io.github.mbaliga.fylz.model.FileEntry
 
 /** SVG, GIF, animated WebP/HEIF and bounded raster preview. */
 @Composable
-fun RichImagePreview(entry: FileEntry, modifier: Modifier = Modifier) {
+fun RichImagePreview(entry: FileEntry, modifier: Modifier = Modifier, contentPadding: androidx.compose.ui.unit.Dp = 12.dp) {
+    val reportAspect = LocalPreviewAspect.current
     val context = LocalContext.current
     val imageLoader = remember(context) {
         ImageLoader.Builder(context.applicationContext)
@@ -49,7 +51,7 @@ fun RichImagePreview(entry: FileEntry, modifier: Modifier = Modifier) {
             .build()
     }
 
-    Box(modifier.padding(12.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.padding(contentPadding), contentAlignment = Alignment.Center) {
         AsyncImage(
             model = request,
             imageLoader = imageLoader,
@@ -58,7 +60,10 @@ fun RichImagePreview(entry: FileEntry, modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxSize(),
             onState = { state ->
                 // State is rendered by AsyncImage; explicit callback keeps lifecycle ownership local.
-                if (state is AsyncImagePainter.State.Error) Unit
+                if (state is AsyncImagePainter.State.Success) {
+                    val size = state.painter.intrinsicSize
+                    if (size.isSpecified && size.height > 0f) reportAspect(size.width / size.height)
+                }
             },
         )
     }
