@@ -59,6 +59,11 @@ class BrowserPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_PER_FOLDER, true)
         set(value) { prefs.edit().putBoolean(KEY_PER_FOLDER, value).apply() }
 
+    /** Which side the floating search button sits on. Right by default. */
+    var searchOnLeft: Boolean
+        get() = prefs.getBoolean(KEY_SEARCH_LEFT, false)
+        set(value) { prefs.edit().putBoolean(KEY_SEARCH_LEFT, value).apply() }
+
     fun global(): FolderView = FolderViewCodec.decode(prefs.getString(KEY_GLOBAL, null)) ?: FolderView()
 
     /** The view to show for [folderKey] under the current per-folder setting. */
@@ -81,6 +86,7 @@ class BrowserPrefs(context: Context) {
     private companion object {
         const val KEY_TAP_TO_PREVIEW = "tap_to_preview"
         const val KEY_PER_FOLDER = "per_folder_view"
+        const val KEY_SEARCH_LEFT = "search_fab_left"
         const val KEY_GLOBAL = "global_view"
         const val FOLDER_PREFIX = "folder:"
     }
