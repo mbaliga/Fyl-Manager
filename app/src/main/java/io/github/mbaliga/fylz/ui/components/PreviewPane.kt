@@ -62,6 +62,8 @@ fun PreviewPane(
      */
     embedded: Boolean = false,
     editing: Boolean? = null,
+    onPreviousMedia: (() -> Unit)? = null,
+    onNextMedia: (() -> Unit)? = null,
 ) {
     var editingLocal by remember(entry?.uri) { mutableStateOf(false) }
     val editing = editing ?: editingLocal
@@ -131,7 +133,7 @@ fun PreviewPane(
                 descriptor.family == PreviewFamily.IMAGE -> RichImagePreview(entry, Modifier.fillMaxSize(), contentPadding = if (embedded) 0.dp else 12.dp)
                 descriptor.family == PreviewFamily.PDF -> PdfPagerPreview(entry, descriptor, Modifier.fillMaxSize())
                 descriptor.family == PreviewFamily.AUDIO || descriptor.family == PreviewFamily.VIDEO ->
-                    MediaFilePreview(entry, descriptor, Modifier.fillMaxSize(), embedded = embedded)
+                    MediaFilePreview(entry, descriptor, Modifier.fillMaxSize(), embedded = embedded, onPrevious = onPreviousMedia, onNext = onNextMedia)
                 descriptor.family == PreviewFamily.FONT -> FontFilePreview(entry, descriptor, Modifier.fillMaxSize())
                 descriptor.extension in SEMANTIC_ZIP_DOCUMENTS ->
                     ZipDocumentPreview(entry, descriptor, Modifier.fillMaxSize())

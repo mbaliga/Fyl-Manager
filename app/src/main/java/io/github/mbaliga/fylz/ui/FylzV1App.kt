@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
@@ -219,6 +220,14 @@ import com.asystemofcells.cellshell.WordWheelRail
 import com.asystemofcells.cellshell.rememberSpatialController
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.VideoFile
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
 
 enum class PendingDestinationAction { COPY, MOVE, EXTRACT }
 
@@ -308,6 +317,8 @@ private fun FylzV1Workspace(
     val browserPrefs = remember { BrowserPrefs(context.applicationContext) }
     // Tap opens the quick preview instead of the file (Settings); off by default.
     var tapToPreview by remember { mutableStateOf(browserPrefs.tapToPreview) }
+    // Which side the floating search button is on (Settings).
+    var searchOnLeft by remember { mutableStateOf(browserPrefs.searchOnLeft) }
     // Remember list/grid and sort per folder (Settings); on by default.
     var perFolderView by remember { mutableStateOf(browserPrefs.perFolderView) }
     // Selecting is a mode, not a side effect of looking: nothing shows selection controls until
@@ -367,12 +378,26 @@ private fun FylzV1Workspace(
     val gridState = rememberLazyGridState()
 
     val activeTab = tabs.firstOrNull { it.id == activeTabId }
+    // One level up inside the current tab; false when already at the tab's top.
+    fun navigateUp(): Boolean {
+        val tab = activeTab ?: return false
+        val index = tabs.indexOfFirst { it.id == tab.id }
+        if (index < 0 || tab.locations.size <= 1) return false
+        tabs[index] = tab.copy(locations = tab.locations.dropLast(1))
+        return true
+    }
     // How a folder shows what is inside it (its newest files and a count), for the icon and details
     // levels. Remembered per tree so recomposition does not restart every folder's load.
     val activeTreeUri = activeTab?.treeUri
-    val folderPreviewLoader: FolderPreviewLoader? = remember(activeTreeUri) {
+    val folderChildrenLoader: (suspend (FileEntry) -> List<FileEntry>)? = remember(activeTreeUri) {
         activeTreeUri?.let { tree ->
-            val load: FolderPreviewLoader = { entry -> previewFrom(repository.listChildren(tree, entry.uri)) }
+            val load: suspend (FileEntry) -> List<FileEntry> = { entry -> repository.listChildren(tree, entry.uri) }
+            load
+        }
+    }
+    val folderPreviewLoader: FolderPreviewLoader? = remember(folderChildrenLoader) {
+        folderChildrenLoader?.let { children ->
+            val load: FolderPreviewLoader = { entry -> previewFrom(children(entry)) }
             load
         }
     }
@@ -913,6 +938,9 @@ private fun FylzV1Workspace(
 
     // Back closes an open room before it does anything else: a room is not a back-stack entry,
     // but Back is the gesture people reach for to leave one.
+    // Back goes up a folder before it leaves the app. Registered first, so every handler below (the
+    // places list, a pane, selecting, a collection, the preview card) still gets Back before it.
+    BackHandler(enabled = (activeTab?.locations?.size ?: 0) > 1 && collection == null) { navigateUp() }
     BackHandler(enabled = !shell.atHome) { shell.closeAll() }
     // With the room closed, Back leaves a pane for the file view before it leaves the app.
     BackHandler(enabled = pane != null && shell.atHome) { pane = null }
@@ -1030,6 +1058,8 @@ private fun FylzV1Workspace(
                         onTapToPreviewChange = { tapToPreview = it; browserPrefs.tapToPreview = it },
                         perFolderView = perFolderView,
                         onPerFolderViewChange = { perFolderView = it; browserPrefs.perFolderView = it },
+                        searchOnLeft = searchOnLeft,
+                        onSearchOnLeftChange = { searchOnLeft = it; browserPrefs.searchOnLeft = it },
                         onAction = { action ->
                             when (action) {
                                 ToolsAction.REMOTES -> remoteDialog = true
@@ -1359,13 +1389,9 @@ private fun FylzV1Workspace(
                             }
                         },
                         onQueryChange = { query = it },
-                        onNavigateUp = {
-                            val tab = activeTab ?: return@FileBrowser
-                            val index = tabs.indexOfFirst { it.id == tab.id }
-                            if (index >= 0 && tab.locations.size > 1) {
-                                tabs[index] = tab.copy(locations = tab.locations.dropLast(1))
-                            }
-                        },
+                        onNavigateUp = { navigateUp() },
+                        searchOnLeft = searchOnLeft,
+                        onSearchSideChange = { searchOnLeft = it; browserPrefs.searchOnLeft = it },
                         onItemGesture = ::onItemGesture,
                         cutUris = clipboard?.takeIf { it.mode == ClipboardMode.CUT }
                             ?.items?.map { it.uri }?.toSet().orEmpty(),
@@ -1413,11 +1439,17 @@ private fun FylzV1Workspace(
         if (!wide && previewMode != PreviewMode.HIDDEN) {
             focusedEntry?.let { entry ->
                 var editingPreview by remember(entry.uri) { mutableStateOf(false) }
+                // Skip in the media controls: the neighbouring video or track of the same kind in this folder.
+                val siblings = remember(entry.uri, visibleEntries) {
+                    if (entry.kind == EntryKind.VIDEO || entry.kind == EntryKind.AUDIO) visibleEntries.filter { it.kind == entry.kind } else emptyList()
+                }
+                val at = siblings.indexOfFirst { it.uri == entry.uri }
                 QuickPreviewCard(
                     entry = entry,
                     selected = entry.uri in selectedUris,
                     editable = io.github.mbaliga.fylz.util.FileType.isEditable(entry.kind),
                     editing = editingPreview,
+                    isFolder = entry.isDirectory,
                     onToggleEdit = { editingPreview = !editingPreview },
                     onSave = {
                         scope.launch {
@@ -1426,24 +1458,30 @@ private fun FylzV1Workspace(
                                 .onFailure { toast(it.message ?: "Unable to save") }
                         }
                     },
-                    onOpen = { openExternal(entry) },
+                    onOpen = { if (entry.isDirectory) { focusedEntry = null; openEntry(entry) } else openExternal(entry) },
                     onToggleSelect = { selecting = true; toggleSelected(entry) },
                     onClose = { focusedEntry = null },
                 ) {
-                    PreviewPane(
-                        entry = entry,
-                        textContent = previewText,
-                        textTruncated = previewTruncated,
-                        loading = previewLoading,
-                        editorValue = editorValue,
-                        onEditorValueChange = { editorValue = it },
-                        onSave = {
-                            scope.launch { repository.writeText(entry.uri, editorValue) }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        embedded = true,
-                        editing = editingPreview,
-                    )
+                    if (entry.isDirectory) {
+                        FolderPreviewBody(entry, folderChildrenLoader, onPreview = { peek(it, select = false) })
+                    } else {
+                        PreviewPane(
+                            entry = entry,
+                            textContent = previewText,
+                            textTruncated = previewTruncated,
+                            loading = previewLoading,
+                            editorValue = editorValue,
+                            onEditorValueChange = { editorValue = it },
+                            onSave = {
+                                scope.launch { repository.writeText(entry.uri, editorValue) }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            embedded = true,
+                            editing = editingPreview,
+                            onPreviousMedia = siblings.getOrNull(at - 1)?.takeIf { at > 0 }?.let { prev -> { peek(prev, select = false) } },
+                            onNextMedia = siblings.getOrNull(at + 1)?.takeIf { at >= 0 }?.let { next -> { peek(next, select = false) } },
+                        )
+                    }
                 }
             }
         }
@@ -1688,6 +1726,8 @@ private fun FileBrowser(
     onShredAll: () -> Unit,
     onQueryChange: (String) -> Unit,
     onNavigateUp: () -> Unit,
+    searchOnLeft: Boolean,
+    onSearchSideChange: (Boolean) -> Unit,
     onItemGesture: (FileEntry, ItemGesture) -> Unit,
     cutUris: Set<Uri>,
     listState: LazyListState,
@@ -1729,7 +1769,13 @@ private fun FileBrowser(
         return
     }
 
-    Column(modifier) {
+    // Search is a floating button, not a field that is always there: it opens the field on demand.
+    var searchOpen by remember { mutableStateOf(false) }
+    val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(searchOpen) { if (searchOpen) runCatching { searchFocus.requestFocus() } }
+    val searching = searchOpen || query.isNotBlank()
+    Box(modifier) {
+    Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onNavigateUp,
@@ -1738,14 +1784,29 @@ private fun FileBrowser(
             ) {
                 Icon(Icons.Outlined.ArrowBack, stringResource(R.string.browser_parent_folder))
             }
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                placeholder = { Text(stringResource(R.string.browser_search_placeholder)) },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
+            if (searching) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    trailingIcon = {
+                        IconButton(onClick = { onQueryChange(""); searchOpen = false }) {
+                            Icon(Icons.Outlined.Close, "Close search")
+                        }
+                    },
+                    placeholder = { Text(stringResource(R.string.browser_search_placeholder)) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).focusRequester(searchFocus),
+                )
+            } else {
+                Text(
+                    activeTab.current.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp),
+                )
+            }
         }
 
         if (query.isNotBlank()) {
@@ -1882,6 +1943,63 @@ private fun FileBrowser(
                     },
                 )
             }
+        }
+    }
+    if (!selecting && !searching) {
+        SearchFab(
+            onLeft = searchOnLeft,
+            onSearch = { searchOpen = true; onSearchRecursiveChange(false) },
+            onSearchBelow = { searchOpen = true; onSearchRecursiveChange(true) },
+            onCollection = onOpenCollection,
+            onSwapSide = { onSearchSideChange(!searchOnLeft) },
+            modifier = Modifier.align(if (searchOnLeft) Alignment.BottomStart else Alignment.BottomEnd),
+        )
+    }
+    }
+}
+
+/**
+ * The floating search button. A tap starts a search in this folder; a long press opens the other
+ * ways to search (below this folder, by kind) and the switch to move the button to the other side.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SearchFab(
+    onLeft: Boolean,
+    onSearch: () -> Unit,
+    onSearchBelow: () -> Unit,
+    onCollection: (LauncherCategory) -> Unit,
+    onSwapSide: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box(modifier.navigationBarsPadding().padding(20.dp)) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .size(58.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .combinedClickable(onClick = onSearch, onLongClick = { menu = true }, role = Role.Button, onClickLabel = "Search", onLongClickLabel = "More search options")
+                .semantics { contentDescription = "Search" },
+        ) {
+            Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(26.dp)) }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Search this folder") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, onClick = { menu = false; onSearch() })
+            DropdownMenuItem(text = { Text("Search everything below") }, leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) }, onClick = { menu = false; onSearchBelow() })
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text("All images") }, leadingIcon = { Icon(Icons.Outlined.Image, null) }, onClick = { menu = false; onCollection(LauncherCategory.IMAGES) })
+            DropdownMenuItem(text = { Text("All videos") }, leadingIcon = { Icon(Icons.Outlined.VideoFile, null) }, onClick = { menu = false; onCollection(LauncherCategory.VIDEOS) })
+            DropdownMenuItem(text = { Text("All documents") }, leadingIcon = { Icon(Icons.Outlined.Description, null) }, onClick = { menu = false; onCollection(LauncherCategory.DOCUMENTS) })
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text(if (onLeft) "Move button to the right" else "Move button to the left") },
+                leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) },
+                onClick = { menu = false; onSwapSide() },
+            )
         }
     }
 }
@@ -2272,6 +2390,8 @@ private fun SettingsPane(
     onTapToPreviewChange: (Boolean) -> Unit,
     perFolderView: Boolean,
     onPerFolderViewChange: (Boolean) -> Unit,
+    searchOnLeft: Boolean,
+    onSearchOnLeftChange: (Boolean) -> Unit,
     onAction: (ToolsAction) -> Unit,
 ) {
     Column(
@@ -2304,6 +2424,12 @@ private fun SettingsPane(
             detail = "Each folder keeps its own list or grid and sort order. Off uses one view everywhere.",
             checked = perFolderView,
             onCheckedChange = onPerFolderViewChange,
+        )
+        SettingSwitch(
+            title = "Search button on the left",
+            detail = "The floating search button sits at the bottom right by default. Long press it for more options.",
+            checked = searchOnLeft,
+            onCheckedChange = onSearchOnLeftChange,
         )
 
         Spacer(Modifier.size(16.dp))

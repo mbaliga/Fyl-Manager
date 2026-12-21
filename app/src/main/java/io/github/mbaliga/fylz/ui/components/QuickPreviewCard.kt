@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Visibility
@@ -81,6 +82,8 @@ fun QuickPreviewCard(
     onToggleSelect: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A folder: the open button goes into it instead of handing it to another app. */
+    isFolder: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -167,7 +170,10 @@ fun QuickPreviewCard(
                                 )
                                 if (editing) RoundAction(Icons.Outlined.Save, "Save", overMedia, onSave)
                             }
-                            RoundAction(Icons.Outlined.OpenInNew, "Open with another app", overMedia, onOpen)
+                            RoundAction(
+                                if (isFolder) Icons.Outlined.FolderOpen else Icons.Outlined.OpenInNew,
+                                if (isFolder) "Open folder" else "Open with another app", overMedia, onOpen,
+                            )
                             RoundAction(
                                 if (selected) Icons.Filled.CheckCircle else Icons.Outlined.AddCircleOutline,
                                 if (selected) "Remove from selection" else "Add to selection",

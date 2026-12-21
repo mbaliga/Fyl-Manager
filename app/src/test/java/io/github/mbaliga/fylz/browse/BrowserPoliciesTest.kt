@@ -10,29 +10,31 @@ class BrowserPoliciesTest {
     private fun act(g: ItemGesture, selecting: Boolean, tapToPreview: Boolean, dir: Boolean = false) =
         TapPolicy.actionFor(g, selecting, tapToPreview, dir)
 
-    @Test fun defaultTapOpensAndLongPressPeeks() {
+    @Test fun tapOpensAndLongPressPreviewsWhenTapToPreviewIsOff() {
         assertEquals(ItemAction.OPEN, act(ItemGesture.TAP, selecting = false, tapToPreview = false))
         assertEquals(ItemAction.QUICK_PREVIEW, act(ItemGesture.LONG_PRESS, selecting = false, tapToPreview = false))
     }
 
-    @Test fun tapToPreviewSwapsTheRolesAndLongPressAlsoSelects() {
+    @Test fun tapToPreviewMakesATapOnAFileAPreviewToo() {
         assertEquals(ItemAction.QUICK_PREVIEW, act(ItemGesture.TAP, false, true))
-        assertEquals(ItemAction.PREVIEW_AND_SELECT, act(ItemGesture.LONG_PRESS, false, true))
+        assertEquals(ItemAction.QUICK_PREVIEW, act(ItemGesture.LONG_PRESS, false, true))
     }
 
-    @Test fun whileSelectingEveryTapTogglesAndLongPressPeeks() {
-        for (tapToPreview in listOf(false, true)) {
-            assertEquals(ItemAction.TOGGLE_SELECT, act(ItemGesture.TAP, true, tapToPreview))
-            assertEquals(ItemAction.QUICK_PREVIEW, act(ItemGesture.LONG_PRESS, true, tapToPreview))
+    @Test fun aLongPressNeverSelects() {
+        for (selecting in listOf(false, true)) for (tapToPreview in listOf(false, true)) for (dir in listOf(false, true)) {
+            assertEquals(ItemAction.QUICK_PREVIEW, act(ItemGesture.LONG_PRESS, selecting, tapToPreview, dir))
         }
     }
 
-    @Test fun foldersHaveNothingToPreview() {
+    @Test fun whileSelectingEveryTapToggles() {
+        for (tapToPreview in listOf(false, true)) for (dir in listOf(false, true)) {
+            assertEquals(ItemAction.TOGGLE_SELECT, act(ItemGesture.TAP, true, tapToPreview, dir))
+        }
+    }
+
+    @Test fun tappingAFolderAlwaysOpensIt() {
         for (tapToPreview in listOf(false, true)) {
             assertEquals(ItemAction.OPEN, act(ItemGesture.TAP, false, tapToPreview, dir = true))
-            assertEquals(ItemAction.BEGIN_SELECTION, act(ItemGesture.LONG_PRESS, false, tapToPreview, dir = true))
-            assertEquals(ItemAction.TOGGLE_SELECT, act(ItemGesture.TAP, true, tapToPreview, dir = true))
-            assertEquals(ItemAction.TOGGLE_SELECT, act(ItemGesture.LONG_PRESS, true, tapToPreview, dir = true))
         }
     }
 
