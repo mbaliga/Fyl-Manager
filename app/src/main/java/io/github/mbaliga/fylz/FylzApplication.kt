@@ -4,6 +4,10 @@ import android.app.Application
 import com.asystemofcells.crashrecovery.CrashRecovery
 import io.github.mbaliga.fylz.model.StoreChanges
 import io.github.mbaliga.fylz.widget.FylzWidgets
+import io.github.mbaliga.fylz.operations.OperationRunner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * Installs the shared Hyle-constellation crash-recovery handler (com.asystemofcells:crash-recovery,
@@ -13,6 +17,13 @@ import io.github.mbaliga.fylz.widget.FylzWidgets
  * normal content when one exists.
  */
 class FylzApplication : Application() {
+
+    /** Outlives every Activity/composable (P0.5, A3): a copy, move, extract, recycle or PDF job
+     * launched through [operationRunner] keeps running across rotation, folding or resizing
+     * instead of dying with whatever `rememberCoroutineScope()` started it. */
+    val operationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val operationRunner: OperationRunner by lazy { OperationRunner(operationScope) }
+
     override fun onCreate() {
         super.onCreate()
         CrashRecovery.install(this, appLabel = "Fylz")

@@ -192,6 +192,7 @@
     <string name="widget_op_create_file">New file</string>
     <string name="widget_op_archive">Compress</string>
     <string name="widget_op_extract">Extract</string>
+    <string name="widget_op_pdf">PDF</string>
 
     <!-- Operations in progress -->
     <string name="widget_operations_label">In progress</string>
@@ -217,6 +218,7 @@
     <string name="widget_doing_create_file">Creating a file</string>
     <string name="widget_doing_archive">Compressing</string>
     <string name="widget_doing_extract">Extracting</string>
+    <string name="widget_doing_pdf">Writing PDF</string>
     <string name="widget_doing_backup">Backing up</string>
     <string name="widget_phase_waiting">Waiting</string>
     <string name="widget_phase_checking">Checking</string>

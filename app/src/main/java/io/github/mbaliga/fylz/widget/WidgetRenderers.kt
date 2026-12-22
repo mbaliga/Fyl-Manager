@@ -395,6 +395,7 @@ internal fun WidgetText.operationNoun(type: FileOperationType): String = s(
         FileOperationType.CREATE_FILE -> R.string.widget_op_create_file
         FileOperationType.ARCHIVE -> R.string.widget_op_archive
         FileOperationType.EXTRACT -> R.string.widget_op_extract
+        FileOperationType.PDF -> R.string.widget_op_pdf
     },
 )
 
@@ -554,6 +555,7 @@ internal class OperationsRenderer(
                 FileOperationType.CREATE_FILE -> R.string.widget_doing_create_file
                 FileOperationType.ARCHIVE -> R.string.widget_doing_archive
                 FileOperationType.EXTRACT -> R.string.widget_doing_extract
+                FileOperationType.PDF -> R.string.widget_doing_pdf
             }
         },
     )
