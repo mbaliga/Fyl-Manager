@@ -515,7 +515,8 @@ class ArchiveService(
     }
 
     private fun queryName(uri: Uri): String? =
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        // The Bundle form, as in DocNode.load: a documents provider hosted by the tests has no other.
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null as android.os.Bundle?, null)
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
 
     private fun newWorkspace(): File =

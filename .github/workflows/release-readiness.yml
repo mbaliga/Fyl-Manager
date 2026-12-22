@@ -74,6 +74,28 @@ jobs:
           :app:lintRelease
           :app:assembleRelease
 
+      # Classes that are only looked up by name: R8 once removed them, and every SFTP and SMB connection
+      # failed in release builds while the unit tests passed.
+      - name: Check the shrunk APK
+        run: |
+          set -euo pipefail
+          APK="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          unzip -p "$APK" 'classes*.dex' | strings -n 8 > /tmp/dex-strings.txt
+          for name in \
+            'org/bouncycastle/jcajce/provider/asymmetric/EC$Mappings' \
+            'org/bouncycastle/jcajce/provider/asymmetric/EdEC$Mappings' \
+            'org/bouncycastle/jcajce/provider/asymmetric/edec/KeyFactorySpi' \
+            'net/engio/mbassy/dispatch/HandlerInvocation'; do
+            grep -qF "$name" /tmp/dex-strings.txt || { echo "::error::$name is missing from the release APK"; exit 1; }
+          done
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|launchable-activity)"
+          "$BUILD_TOOLS/aapt2" dump xmltree --file AndroidManifest.xml "$APK" > /tmp/manifest.txt
+          if grep -q TransportBackendDiscovery /tmp/manifest.txt; then
+            echo "::error::ML Kit usage reporting is back in the manifest"; exit 1
+          fi
+          ls -l "$APK"
+
       - name: Generate release dependency graph
         run: |
           mkdir -p build/reports
