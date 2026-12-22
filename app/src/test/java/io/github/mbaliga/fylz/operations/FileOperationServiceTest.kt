@@ -8,8 +8,8 @@ import io.github.mbaliga.fylz.storage.testing.TreeNode
 import io.github.mbaliga.fylz.storage.testing.buildTree
 import io.github.mbaliga.fylz.storage.testing.diffTrees
 import java.io.File
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -143,15 +143,20 @@ class FileOperationServiceTest {
     @Test
     fun `cancelling mid-copy leaves nothing under the final name`() = runBlocking {
         buildTree(sourceDir, listOf(TreeNode.FileNode("big.bin", 5 * 1024 * 1024)))
-        val progressed = CompletableDeferred<Unit>()
-
-        val job = launch {
+        var cancelled = false
+        lateinit var job: Job
+        // Cancelled from the copy's own progress report, so it always lands mid-copy. Waiting for the
+        // report on another thread let a fast disk finish the copy first.
+        job = launch(start = CoroutineStart.LAZY) {
             service.copy(listOf(documentUri("source/big.bin")), treeUriFor("destination")) { progress ->
-                if (!progressed.isCompleted && progress.completedBytes > 0) progressed.complete(Unit)
+                if (!cancelled && progress.completedBytes > 0) {
+                    cancelled = true
+                    job.cancel()
+                }
             }
         }
-        progressed.await()
-        job.cancelAndJoin()
+        job.join()
+        assertTrue("The copy never reported progress.", cancelled)
 
         // Not just absent under the final name (P0.6's own bar): copyDocument's existing
         // failure-cleanup already deletes the staging document too on an in-process cancel, so
