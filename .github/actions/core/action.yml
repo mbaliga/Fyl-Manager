@@ -1,0 +1,61 @@
+name: Rust core
+description: Fetches the C libraries the core is built from, restores the last build, and builds the library the apps link.
+
+inputs:
+  build:
+    description: Build the release library. 'false' only prepares.
+    default: 'true'
+  target:
+    description: Rust target triple, empty for the runner's own.
+    default: ''
+
+outputs:
+  library:
+    description: The built library.
+    value: ${{ steps.build.outputs.library }}
+
+runs:
+  using: composite
+  steps:
+    # By name: the private Android submodules are not needed and a fork could not read them.
+    - name: C libraries
+      shell: bash
+      run: |
+        for try in 1 2 3; do
+          git submodule update --init --depth 1 \
+            core/third_party/{libarchive,zlib,bzip2,xz,zstd,lz4} && exit 0
+          sleep 20
+        done
+        exit 1
+    - name: OpenSSL headers
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -yq --no-install-recommends build-essential cmake libssl-dev
+    - name: Rust toolchain (core/rust-toolchain.toml)
+      shell: bash
+      working-directory: core
+      run: |
+        rustup show active-toolchain || rustup toolchain install
+        if [ -n "${{ inputs.target }}" ]; then rustup target add "${{ inputs.target }}"; fi
+        rustc --version
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          ~/.cargo/registry
+          core/target
+        key: core-${{ runner.os }}-${{ runner.arch }}-${{ inputs.target }}-${{ inputs.build }}-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml', 'core/crates/*/build.rs', '.gitmodules') }}
+    - name: Build
+      id: build
+      if: inputs.build == 'true'
+      shell: bash
+      working-directory: core
+      run: |
+        out="target${{ inputs.target && format('/{0}', inputs.target) }}/release"
+        cargo build --release --locked --package fylz-ffi-c ${{ inputs.target && format('--target {0}', inputs.target) }}
+        if [ "$RUNNER_OS" = Windows ]; then
+          echo "library=$(cygpath -m "$PWD/$out/fylz_ffi_c.lib")" >> "$GITHUB_OUTPUT"
+        else
+          echo "library=$PWD/$out/libfylz_ffi_c.a" >> "$GITHUB_OUTPUT"
+        fi
