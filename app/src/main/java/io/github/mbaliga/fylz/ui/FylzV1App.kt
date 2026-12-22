@@ -64,6 +64,8 @@ import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.TextSnippet
 import androidx.compose.material.icons.outlined.ViewSidebar
 import androidx.compose.material3.AlertDialog
@@ -114,6 +116,7 @@ import io.github.mbaliga.fylz.IndexManagerActivity
 import io.github.mbaliga.fylz.PostV1ToolsActivity
 import io.github.mbaliga.fylz.R
 import io.github.mbaliga.fylz.ai.ApiKeyVault
+import io.github.mbaliga.fylz.browse.OpenTabsStore
 import io.github.mbaliga.fylz.browse.SortDirection
 import io.github.mbaliga.fylz.browse.SortField
 import io.github.mbaliga.fylz.browse.SortSpec
@@ -154,6 +157,7 @@ import io.github.mbaliga.fylz.operations.RunningOperation
 import io.github.mbaliga.fylz.operations.isStagingName
 import io.github.mbaliga.fylz.pdf.PdfPageRef
 import io.github.mbaliga.fylz.pdf.PdfToolService
+import io.github.mbaliga.fylz.preview.FileFormatRegistry
 import io.github.mbaliga.fylz.preview.resolvePreviewKind
 import io.github.mbaliga.fylz.search.RecursiveSearchEngine
 import io.github.mbaliga.fylz.search.SearchHit
@@ -244,6 +248,8 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 
 enum class PendingDestinationAction { COPY, MOVE, EXTRACT }
 
@@ -264,6 +270,22 @@ private const val CUT_ITEM_ALPHA = 0.45f
 
 /** How many files a collection gathers: all of one kind on the device, far past a typed search. */
 private const val COLLECTION_MAX_RESULTS = 20_000
+
+/** Extensions [io.github.mbaliga.fylz.data.ArchiveService.extractZip] can really extract: it reads
+ * ZIP, so offering Extract for `.7z`, `.rar` or `.tar` would fail every time, although
+ * [io.github.mbaliga.fylz.model.EntryKind.ARCHIVE] covers all of them. */
+private val ZIP_FAMILY_EXTENSIONS = setOf("zip", "zipx", "jar", "apk", "cbz")
+
+internal fun isZipFamilyArchive(name: String): Boolean =
+    FileFormatRegistry.compoundExtension(name) in ZIP_FAMILY_EXTENSIONS
+
+/** Selected entries in the order the user selected them. [selectedUris] keeps insertion order (it is
+ * only ever built with `Set.plus`/`minus`), while filtering the listing would give the folder's
+ * order and break the promise the PDF merge dialog makes. */
+internal fun orderedBySelection(entries: List<FileEntry>, selectedUris: Set<Uri>): List<FileEntry> {
+    val byUri = entries.associateBy { it.uri }
+    return selectedUris.mapNotNull(byUri::get)
+}
 
 /** A permanent delete (one recycle bin item, or Empty Recycle Bin) waiting on the high-friction
  * [io.github.mbaliga.fylz.ui.components.PermanentDeleteConfirmationDialog] (P0.8, contract
@@ -327,6 +349,7 @@ private fun FylzV1Workspace(
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
     val repository = remember { DocumentRepository(context.applicationContext) }
+    val openTabsStore = remember { OpenTabsStore(context.applicationContext) }
     val fileOperations = remember { FileOperationService(context.applicationContext) }
     val recycleBin = remember { RecycleBinService(context.applicationContext) }
     val archiveService = remember { ArchiveService(context.applicationContext) }
@@ -380,6 +403,8 @@ private fun FylzV1Workspace(
     var discardEdits by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingDestinationAction by remember { mutableStateOf<PendingDestinationAction?>(null) }
     var pendingArchiveUri by remember { mutableStateOf<Uri?>(null) }
+    var extractPasswordDialog by remember { mutableStateOf(false) }
+    var extractPassword by remember { mutableStateOf("") }
     var createDialog by remember { mutableStateOf<String?>(null) }
     var renameDialog by remember { mutableStateOf(false) }
     var tagDialog by remember { mutableStateOf(false) }
@@ -499,7 +524,7 @@ private fun FylzV1Workspace(
         }
     }
     val selectedEntries = remember(entries, searchHits, selectedUris) {
-        (entries + searchHits.map(SearchHit::entry)).distinctBy { it.uri }.filter { it.uri in selectedUris }
+        orderedBySelection(entries + searchHits.map(SearchHit::entry), selectedUris)
     }
 
     fun toast(message: String) {
@@ -520,6 +545,9 @@ private fun FylzV1Workspace(
         val tab = FolderTab(treeUri = treeUri, locations = listOf(location))
         tabs += tab
         activeTabId = tab.id
+        // Only a folder the user opened is remembered for next time. A copy destination, backup
+        // folder or index folder keeps its own grant without ever coming through here.
+        openTabsStore.record(treeUri)
     }
 
     /**
@@ -614,6 +642,7 @@ private fun FylzV1Workspace(
         repository.persistTreePermission(destination)
         val sources = selectedEntries.map { it.uri }
         val archiveUri = pendingArchiveUri
+        val archivePassword = extractPassword.takeIf { it.isNotEmpty() }?.toCharArray()
         // Runs on the app-scoped OperationRunner (P0.5, A3): this launch only awaits the result
         // to update UI state on completion, so rotating away mid-copy never cancels the copy.
         scope.launch {
@@ -633,6 +662,7 @@ private fun FylzV1Workspace(
                         archiveService.extractZip(
                             archiveUri = archiveUri ?: error("Choose an archive."),
                             destinationTreeUri = destination,
+                            password = archivePassword,
                         )
                     }
                 }.await()
@@ -646,6 +676,7 @@ private fun FylzV1Workspace(
                 )
                 clearSelection()
                 pendingArchiveUri = null
+                extractPassword = ""
                 refresh()
             }.onFailure { toast(it.message ?: "Operation failed") }
         }
@@ -748,16 +779,21 @@ private fun FylzV1Workspace(
             .addOnFailureListener { toast(it.message ?: "Scanner is unavailable") }
     }
 
-    // Restore previously granted subtrees as tabs. This used to be the ONLY way content ever
-    // appeared, which is why a fresh install showed nothing at all; the storage home surface below
-    // is now the real entry point and this is just tab restoration on top of it.
+    // Restore previously OPENED subtrees as tabs (P0.10) -- not every persisted grant, since a
+    // one-off copy/move/extract destination, backup folder or index folder also persists a grant
+    // without ever being something the user meant to browse. openTabsStore only ever gains an
+    // entry through openTabAt, so this is exactly the set of tabs the user actually opened; a
+    // grant the OS has since revoked is still filtered out here rather than restored broken.
     LaunchedEffect(Unit) {
-        context.contentResolver.persistedUriPermissions
+        val livePermissions = context.contentResolver.persistedUriPermissions
             .filter { it.isReadPermission }
+            .mapTo(mutableSetOf()) { it.uri }
+        openTabsStore.list()
+            .filter { it in livePermissions }
             .take(MAX_RESTORED_TABS)
-            .forEach { permission ->
-                runCatching { repository.rootLocation(permission.uri) }.getOrNull()?.let { root ->
-                    val tab = FolderTab(treeUri = permission.uri, locations = listOf(root))
+            .forEach { uri ->
+                runCatching { repository.rootLocation(uri) }.getOrNull()?.let { root ->
+                    val tab = FolderTab(treeUri = uri, locations = listOf(root))
                     tabs += tab
                 }
             }
@@ -1473,7 +1509,12 @@ private fun FylzV1Workspace(
                         onClipCut = { copyToClipboard(ClipboardMode.CUT) },
                         onClipCopy = { copyToClipboard(ClipboardMode.COPY) },
                         canRename = selectedEntries.size == 1,
-                        canExtract = selectedEntries.size == 1 && selectedEntries.first().kind == EntryKind.ARCHIVE,
+                        // Search results and collections come from many folders; a numbered rename
+                        // checks for clashes in one, so it is offered only inside a folder.
+                        canBatchRename = collection == null && !(searchRecursive && query.isNotBlank()),
+                        canExtract = selectedEntries.size == 1 &&
+                            selectedEntries.first().kind == EntryKind.ARCHIVE &&
+                            isZipFamilyArchive(selectedEntries.first().name),
                         canPdfTools = selectedEntries.isNotEmpty() &&
                             selectedEntries.all { it.kind == EntryKind.PDF },
                         onPdfTools = { pdfDialog = true },
@@ -1484,9 +1525,19 @@ private fun FylzV1Workspace(
                         onTags = { tagDialog = true },
                         onArchive = { archiveCreator.launch("Fylz-${System.currentTimeMillis()}.zip") },
                         onExtract = {
-                            pendingArchiveUri = selectedEntries.first().uri
-                            pendingDestinationAction = PendingDestinationAction.EXTRACT
-                            destinationPicker.launch(null)
+                            val archiveUri = selectedEntries.first().uri
+                            pendingArchiveUri = archiveUri
+                            extractPassword = ""
+                            scope.launch {
+                                val encrypted = runCatching { archiveService.inspectZip(archiveUri).encrypted }
+                                    .getOrDefault(false)
+                                if (encrypted) {
+                                    extractPasswordDialog = true
+                                } else {
+                                    pendingDestinationAction = PendingDestinationAction.EXTRACT
+                                    destinationPicker.launch(null)
+                                }
+                            }
                         },
                         onBatchRename = { batchRenameDialog = true },
                         onShare = {
@@ -1750,9 +1801,11 @@ private fun FylzV1Workspace(
     }
 
     if (batchRenameDialog) {
+        // Numbered in the order the folder shows them, whatever order they were ticked in.
+        val renameSelection = visibleEntries.filter { it.uri in selectedUris }.map { it.uri to it.name }
         BatchRenameDialog(
-            selection = selectedEntries.map { it.uri to it.name },
-            planPreview = { prefix -> fileTools.planBatchRename(selectedEntries.map { it.uri to it.name }, prefix) },
+            selection = renameSelection,
+            planPreview = { prefix -> fileTools.planBatchRename(renameSelection, prefix) },
             onDismiss = { batchRenameDialog = false },
             onConfirm = { prefix ->
                 batchRenameDialog = false
@@ -1762,7 +1815,7 @@ private fun FylzV1Workspace(
                 } else {
                     scope.launch {
                         runCatching {
-                            val plans = fileTools.planBatchRename(selectedEntries.map { it.uri to it.name }, prefix)
+                            val plans = fileTools.planBatchRename(renameSelection, prefix)
                             fileTools.executeBatchRename(tab.current.uri, plans)
                         }
                             .onSuccess { clearSelection(); refresh() }
@@ -1807,6 +1860,34 @@ private fun FylzV1Workspace(
         )
     }
 
+    if (extractPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { extractPasswordDialog = false; pendingArchiveUri = null },
+            title = { Text("Archive password") },
+            text = {
+                PasswordField(
+                    value = extractPassword,
+                    onValueChange = { extractPassword = it },
+                    label = "Password",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        extractPasswordDialog = false
+                        pendingDestinationAction = PendingDestinationAction.EXTRACT
+                        destinationPicker.launch(null)
+                    },
+                    enabled = extractPassword.isNotEmpty(),
+                ) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { extractPasswordDialog = false; pendingArchiveUri = null }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (aiDialog) {
         AiDialog(
             entry = focusedEntry,
@@ -1841,6 +1922,7 @@ private fun FylzV1Workspace(
 
     if (pdfDialog) {
         PdfToolsDialog(
+            // Merge order follows selection order, not the folder listing's order.
             sources = selectedEntries.filter { it.kind == EntryKind.PDF }.map { it.uri },
             service = pdfTools,
             onDismiss = { pdfDialog = false },
@@ -2352,6 +2434,7 @@ private fun SearchResults(
 private fun SelectionActionBar(
     count: Int,
     canRename: Boolean,
+    canBatchRename: Boolean,
     canExtract: Boolean,
     canPdfTools: Boolean,
     onPdfTools: () -> Unit,
@@ -2386,7 +2469,7 @@ private fun SelectionActionBar(
             ActionButton(Icons.Outlined.Tag, "Tags", onTags)
             ActionButton(Icons.Outlined.Archive, "Archive", onArchive)
             ActionButton(Icons.Outlined.FolderOpen, "Extract", onExtract, canExtract)
-            ActionButton(Icons.Outlined.TextSnippet, "Batch rename", onBatchRename)
+            ActionButton(Icons.Outlined.TextSnippet, "Batch rename", onBatchRename, canBatchRename)
             ActionButton(Icons.Outlined.PictureAsPdf, "PDF tools", onPdfTools, canPdfTools)
             ActionButton(Icons.Outlined.Share, "Share", onShare)
             TextButton(onClick = onClear) { Text("Clear") }
@@ -2503,6 +2586,29 @@ private fun BatchRenameDialog(
     )
 }
 
+/** A masked secret field with a show/hide toggle (P0.10) -- used for anything that shoulder-surfing
+ * shouldn't reveal: an AI provider API key, a WebDAV password, an archive password. */
+@Composable
+private fun PasswordField(value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        modifier = modifier,
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }) {
+                Icon(
+                    if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    contentDescription = if (visible) "Hide $label" else "Show $label",
+                )
+            }
+        },
+    )
+}
+
 @Composable
 private fun AiDialog(entry: FileEntry?, onDismiss: () -> Unit, onRun: (String, String, String, Boolean) -> Unit) {
     var endpoint by remember { mutableStateOf("https://api.openai.com/v1") }
@@ -2517,7 +2623,7 @@ private fun AiDialog(entry: FileEntry?, onDismiss: () -> Unit, onRun: (String, S
                 Text("Only ${entry?.name.orEmpty()} and bounded preview text will be sent. Fylz will not apply changes automatically.")
                 OutlinedTextField(endpoint, { endpoint = it }, label = { Text("OpenAI-compatible endpoint") })
                 OutlinedTextField(model, { model = it }, label = { Text("Model") })
-                OutlinedTextField(key, { key = it }, label = { Text("API key") })
+                PasswordField(key, { key = it }, label = "API key")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(approved, { approved = it })
                     Text("I approve this transmission")
@@ -2546,7 +2652,7 @@ private fun WebDavDialog(onDismiss: () -> Unit, onConnect: (String, String, Stri
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(url, { url = it }, label = { Text("HTTPS server URL") })
                 OutlinedTextField(username, { username = it }, label = { Text("Username") })
-                OutlinedTextField(password, { password = it }, label = { Text("Password") })
+                PasswordField(password, { password = it }, label = "Password")
                 OutlinedTextField(path, { path = it }, label = { Text("Path") })
             }
         },

@@ -11,19 +11,21 @@ Fylz is an open-source, local-first Android file workspace for phones, tablets, 
 - Full filesystem access on launch: storage volumes, removable media and standard folders, no picker required.
 - Storage Access Framework folder access with persisted user grants, for cloud, USB and third-party providers.
 - Multiple folder tabs, breadcrumbs, parent navigation, filtering and refresh.
-- Adaptive list, grid and details views.
+- List, details, and large and small icon views; pinch steps between them, and each folder can remember its own view and sort order.
+- A quick preview card on long press, for files and folders.
+- Six home-screen widgets: space, backups, recovery, operations in progress, quick folders and the index.
 - Collapsible navigation and docked or floating preview panes.
 - Phone, landscape and larger-window layouts.
-- System, light and dark themes, accent presets and optional dynamic colour.
-- Primary **Files** and **Recovery** destinations rather than independent floating recovery controls.
+- System, light and dark themes with dynamic colour.
+- One places list for the standard folders, large files, the recycle bin, recovery and settings.
 
 ### Files and recovery
 
 - Create files and folders.
-- Rename, duplicate, copy and move.
+- Rename, batch rename with a live preview, copy, cut and paste between folders and tabs, and move.
 - Recycle, restore and explicit permanent deletion.
 - Durable operation journal with progress, cancellation and process-death recovery states.
-- Conflict policies for skip, keep-both and guarded replacement.
+- Copy, move, paste and restore always keep both files when a name is taken; nothing is overwritten.
 - Dedicated cleanup-only recovery when a move copied successfully but the provider refused to remove the original; finishing the move never copies again.
 
 ### Preview and editing
@@ -97,7 +99,7 @@ Requirements:
 
 - JDK 17
 - Android SDK 36
-- Gradle 8.11.1, or the version provisioned by CI
+- Gradle 8.14.3, or the version provisioned by CI
 
 ```bash
 gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
