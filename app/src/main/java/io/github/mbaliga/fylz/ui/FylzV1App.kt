@@ -166,7 +166,9 @@ import io.github.mbaliga.fylz.storage.StorageAccess
 import io.github.mbaliga.fylz.storage.StorageRoot
 import io.github.mbaliga.fylz.ui.components.EntryThumbnail
 import io.github.mbaliga.fylz.ui.components.QuickPreviewCard
+import io.github.mbaliga.fylz.ui.components.PermanentDeleteConfirmationDialog
 import io.github.mbaliga.fylz.ui.components.PreviewPane
+import io.github.mbaliga.fylz.ui.components.totalKnownBytes
 import io.github.mbaliga.fylz.ui.theme.FylzTheme
 import io.github.mbaliga.fylz.util.FileType
 import io.github.mbaliga.fylz.widget.WidgetDestination
@@ -262,6 +264,16 @@ private const val CUT_ITEM_ALPHA = 0.45f
 /** How many files a collection gathers: all of one kind on the device, far past a typed search. */
 private const val COLLECTION_MAX_RESULTS = 20_000
 
+/** A permanent delete (one recycle bin item, or Empty Recycle Bin) waiting on the high-friction
+ * [io.github.mbaliga.fylz.ui.components.PermanentDeleteConfirmationDialog] (P0.8, contract
+ * §2.5-2.8) before [onConfirmed] actually runs it. */
+private data class PermanentDeleteRequest(
+    val itemCount: Int,
+    val totalBytes: Long?,
+    val itemName: String? = null,
+    val onConfirmed: () -> Unit,
+)
+
 /** How many previously granted SAF subtrees are restored as tabs on launch. */
 private const val MAX_RESTORED_TABS = 8
 
@@ -329,6 +341,7 @@ private fun FylzV1Workspace(
         (context.applicationContext as FylzApplication).operationRunner
     }
     val runningOperations by operationRunner.operations.collectAsState()
+    val recycleRecords by recycleBin.records.collectAsState()
 
     val tabs = remember { mutableStateListOf<FolderTab>() }
     var activeTabId by remember { mutableStateOf<String?>(null) }
@@ -368,6 +381,7 @@ private fun FylzV1Workspace(
     var renameDialog by remember { mutableStateOf(false) }
     var tagDialog by remember { mutableStateOf(false) }
     var batchRenameDialog by remember { mutableStateOf(false) }
+    var permanentDeleteRequest by remember { mutableStateOf<PermanentDeleteRequest?>(null) }
     var moreExpanded by remember { mutableStateOf(false) }
     var aiDialog by remember { mutableStateOf(false) }
     var webDavDialog by remember { mutableStateOf(false) }
@@ -389,7 +403,6 @@ private fun FylzV1Workspace(
     // storage & recovery, or settings. They are rows in the places list like any folder, so
     // moving the wheel onto one shows it here. Null means the file view (or the launcher).
     var pane by remember { mutableStateOf<PlaceKind?>(null) }
-    var recycleVersion by remember { mutableIntStateOf(0) }
     // True while Shred all runs, so a second tap cannot start a second pass over the same records.
     var shredding by remember { mutableStateOf(false) }
     val recentStore = remember { RecentFoldersStore(context.applicationContext) }
@@ -1202,24 +1215,47 @@ private fun FylzV1Workspace(
                                 }
                                     .onSuccess { toast("Older recycle folders tidied"); refresh() }
                                     .onFailure { toast(it.message ?: "Unable to tidy the older recycle folders") }
-                                recycleVersion += 1
                             }
                         },
-                        records = remember(recycleVersion, refreshKey) { recycleBin.records() },
+                        records = recycleRecords,
                         onRestore = { id ->
                             scope.launch {
                                 runCatching { recycleBin.restore(id, conflictPolicy = ConflictPolicy.KEEP_BOTH) }
                                     .onSuccess { refresh() }
                                     .onFailure { toast(it.message ?: "Restore failed") }
-                                recycleVersion += 1
                             }
                         },
-                        onDelete = { id ->
-                            scope.launch {
-                                runCatching { recycleBin.permanentlyDelete(id, confirmed = true) }
-                                    .onFailure { toast(it.message ?: "Permanent deletion failed") }
-                                recycleVersion += 1
-                            }
+                        onDelete = { record ->
+                            permanentDeleteRequest = PermanentDeleteRequest(
+                                itemCount = 1,
+                                totalBytes = record.sizeBytes,
+                                itemName = record.originalDisplayName,
+                                onConfirmed = {
+                                    scope.launch {
+                                        runCatching { recycleBin.permanentlyDelete(record.itemId, confirmed = true) }
+                                            .onFailure { toast(it.message ?: "Permanent deletion failed") }
+                                    }
+                                },
+                            )
+                        },
+                        onEmptyBin = { records ->
+                            permanentDeleteRequest = PermanentDeleteRequest(
+                                itemCount = records.size,
+                                totalBytes = totalKnownBytes(records.map { it.sizeBytes }),
+                                onConfirmed = {
+                                    scope.launch {
+                                        val before = records.size
+                                        runCatching { recycleBin.emptyBin(confirmed = true) }
+                                            .onSuccess { deleted ->
+                                                toast(
+                                                    if (deleted < before) "${before - deleted} items could not be deleted"
+                                                    else "Recycle bin emptied",
+                                                )
+                                            }
+                                            .onFailure { toast(it.message ?: "Unable to empty the recycle bin") }
+                                    }
+                                },
+                            )
                         },
                     )
                     PlaceKind.RECOVERY -> recoveryRoom()
@@ -1529,7 +1565,7 @@ private fun FylzV1Workspace(
                         collection = collection,
                         onOpenStorageManagement = { pane = PlaceKind.RECOVERY },
                         onOpenRecycleBin = { pane = PlaceKind.RECYCLE_BIN },
-                        recycleCount = remember(recycleVersion, refreshKey) { recycleBin.records().size },
+                        recycleCount = recycleRecords.size,
                         shredding = shredding,
                         onShredAll = {
                             if (!shredding) {
@@ -1556,7 +1592,6 @@ private fun FylzV1Workspace(
                                         toast(e.message ?: "Could not read the recycle bin")
                                     } finally {
                                         shredding = false
-                                        recycleVersion += 1
                                     }
                                 }
                             }
@@ -1739,6 +1774,19 @@ private fun FylzV1Workspace(
                 TextButton(onClick = { discardEdits = null; proceed() }) { Text("Discard") }
             },
             dismissButton = { TextButton(onClick = { discardEdits = null }) { Text("Keep editing") } },
+        )
+    }
+
+    permanentDeleteRequest?.let { request ->
+        PermanentDeleteConfirmationDialog(
+            itemCount = request.itemCount,
+            totalBytes = request.totalBytes,
+            itemName = request.itemName,
+            onDismiss = { permanentDeleteRequest = null },
+            onConfirm = {
+                permanentDeleteRequest = null
+                request.onConfirmed()
+            },
         )
     }
 
@@ -2746,7 +2794,8 @@ private fun SettingsPane(
 private fun RecycleBinPane(
     records: List<io.github.mbaliga.fylz.operations.RecycleRecord>,
     onRestore: (String) -> Unit,
-    onDelete: (String) -> Unit,
+    onDelete: (io.github.mbaliga.fylz.operations.RecycleRecord) -> Unit,
+    onEmptyBin: (List<io.github.mbaliga.fylz.operations.RecycleRecord>) -> Unit,
     legacyBinCount: Int,
     onTidyLegacyBins: () -> Unit,
 ) {
@@ -2768,13 +2817,16 @@ private fun RecycleBinPane(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
         )
+        if (records.isNotEmpty()) {
+            TextButton(onClick = { onEmptyBin(records) }) { Text("Empty recycle bin") }
+        }
         LazyColumn(Modifier.fillMaxSize()) {
             items(records, key = { it.itemId }) { record ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     Text(record.originalDisplayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row {
                         TextButton(onClick = { onRestore(record.itemId) }) { Text("Restore") }
-                        TextButton(onClick = { onDelete(record.itemId) }) { Text("Delete permanently") }
+                        TextButton(onClick = { onDelete(record) }) { Text("Delete permanently") }
                     }
                     HorizontalDivider()
                 }
