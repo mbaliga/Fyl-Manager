@@ -12,7 +12,7 @@ import org.junit.Test
 /** Android ships a cut-down provider under the name sshj needs; see [SshSecurity]. */
 class SshSecurityTest {
     /** Stands in for Android's own `BC`, which knows nothing sshj asks it for. */
-    private class CutDownProvider : Provider("BC", "1.0", "stand-in for the platform's provider")
+    private class CutDownProvider : Provider("BC", 1.0, "stand-in for the platform's provider")
 
     @Test
     fun `the full provider replaces a cut-down one and serves current key exchanges`() {
