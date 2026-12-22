@@ -165,6 +165,7 @@ import io.github.mbaliga.fylz.search.SearchProgress
 import io.github.mbaliga.fylz.search.SearchQuery
 import io.github.mbaliga.fylz.storage.FullAccessPermission
 import io.github.mbaliga.fylz.storage.FylzFilesDocumentsProvider
+import io.github.mbaliga.fylz.ui.components.MarkdownPreview
 import io.github.mbaliga.fylz.storage.SafStorageProvider
 import io.github.mbaliga.fylz.storage.StorageAccess
 import io.github.mbaliga.fylz.storage.StorageRoot
@@ -1604,6 +1605,15 @@ private fun FylzV1Workspace(
                         LibraryRail(
                             activeTab = activeTab,
                             favorites = library.favorites(),
+                            onOpenFavorite = { favorite ->
+                                val tree = runCatching {
+                                    DocumentsContract.buildTreeDocumentUri(
+                                        favorite.uri.authority,
+                                        DocumentsContract.getTreeDocumentId(favorite.uri),
+                                    )
+                                }.getOrNull()
+                                if (tree != null) openTabAt(tree, FolderLocation(favorite.uri, favorite.name))
+                            },
                             onToggleFavorite = {
                                 activeTab?.let { tab ->
                                     library.toggleFavorite(tab.current.uri, tab.current.name)
@@ -1995,6 +2005,7 @@ private fun FylzV1Workspace(
 private fun LibraryRail(
     activeTab: FolderTab?,
     favorites: List<io.github.mbaliga.fylz.library.FavoriteLocation>,
+    onOpenFavorite: (io.github.mbaliga.fylz.library.FavoriteLocation) -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenRoot: () -> Unit,
     onRecycle: () -> Unit,
@@ -2005,7 +2016,7 @@ private fun LibraryRail(
             Text("Workspace", style = MaterialTheme.typography.titleMedium)
             FilledTonalButton(onClick = onOpenRoot, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.FolderOpen, null)
-                Text("Open root", Modifier.padding(start = 8.dp))
+                Text("Home", Modifier.padding(start = 8.dp))
             }
             OutlinedButton(onClick = onToggleFavorite, enabled = activeTab != null, modifier = Modifier.fillMaxWidth()) {
                 Icon(
@@ -2018,11 +2029,23 @@ private fun LibraryRail(
                 Icon(Icons.Outlined.RestoreFromTrash, null)
                 Text("Recycle Bin", Modifier.padding(start = 8.dp))
             }
-            HorizontalDivider()
-            Text("FAVOURITES", style = MaterialTheme.typography.labelSmall)
-            favorites.forEach { Text(it.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            Spacer(Modifier.weight(1f))
-            Text("SAF providers supply local, cloud, USB, SMB and SFTP roots installed on the device.", style = MaterialTheme.typography.labelSmall)
+            if (favorites.isNotEmpty()) {
+                HorizontalDivider()
+                Text("FAVOURITES", style = MaterialTheme.typography.labelSmall)
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    favorites.forEach { favorite ->
+                        Text(
+                            favorite.name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenFavorite(favorite) }
+                                .padding(vertical = 10.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -2830,6 +2853,12 @@ private fun SettingsPane(
     onSearchOnLeftChange: (Boolean) -> Unit,
     onAction: (ToolsAction) -> Unit,
 ) {
+    val context = LocalContext.current
+    var showPrivacy by remember { mutableStateOf(false) }
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+    }
+    if (showPrivacy) PrivacyPolicyDialog(onDismiss = { showPrivacy = false })
     Column(
         Modifier
             .fillMaxSize()
@@ -2893,7 +2922,31 @@ private fun SettingsPane(
                 )
             }
         }
+
+        Spacer(Modifier.size(16.dp))
+        RoomHeading("About")
+        ToolsRow("Privacy policy") { showPrivacy = true }
+        Text(
+            "Fylz $version",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 12.dp),
+        )
     }
+}
+
+/** The privacy policy that ships with this version, so it can be read offline and before any grant. */
+@Composable
+private fun PrivacyPolicyDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val policy = remember {
+        context.resources.openRawResource(R.raw.privacy_policy).bufferedReader().use { it.readText() }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { MarkdownPreview(policy, Modifier.heightIn(max = 520.dp)) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
 }
 
 /** The recycle bin as a pane: what was recycled, and what can come back. */

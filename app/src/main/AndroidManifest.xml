@@ -74,6 +74,14 @@
             </intent-filter>
         </provider>
 
+        <!--
+            ML Kit's on-device text recognition reports its usage to Google through this service. Fylz
+            promises no analytics, so the transport is left out; recognition itself does not use it.
+        -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            tools:node="remove" />
+
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"

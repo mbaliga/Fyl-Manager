@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
+    <!--
+        Nothing goes to Android's cloud backup: the index, tags, favourites, recent folders and even
+        the saved view of each folder name the user's files and folders, and Fylz promises those stay
+        on the device. Favourites, tags and searches have their own export under Tools.
+    -->
     <cloud-backup>
-        <exclude domain="sharedpref" path="fylz_recycle_manifest.xml" />
-        <exclude domain="sharedpref" path="fylz_operation_journal.xml" />
-        <exclude domain="sharedpref" path="fylz_byok_vault.xml" />
-        <exclude domain="sharedpref" path="fylz_file_history_settings.xml" />
-        <exclude domain="file" path="archive-work/" />
-        <exclude domain="file" path="file-history/" />
-        <exclude domain="file" path="backup-state/" />
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="fylz_recycle_manifest.xml" />

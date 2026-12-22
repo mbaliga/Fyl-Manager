@@ -54,10 +54,23 @@ jobs:
           gradle-version: '8.14.3'
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
-      - name: Test, lint, and build release candidate
+      # On its own, before lint and packaging: some inspector tests assert a time limit, and starving
+      # them of CPU next to R8 made them fail at random.
+      - name: Unit test
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+
+      - name: Upload unit test report on failure
+        if: failure() && hashFiles('app/build/reports/tests/testDebugUnitTest/index.html') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: fylz-release-unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Lint and build release candidate
         run: >-
           gradle --no-daemon --stacktrace
-          :app:testDebugUnitTest
           :app:lintRelease
           :app:assembleRelease
 
