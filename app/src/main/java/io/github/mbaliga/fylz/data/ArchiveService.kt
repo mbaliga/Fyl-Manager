@@ -6,6 +6,7 @@ import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
+import io.github.mbaliga.fylz.operations.DocNode
 import io.github.mbaliga.fylz.operations.FileOperation
 import io.github.mbaliga.fylz.operations.FileOperationType
 import io.github.mbaliga.fylz.operations.OperationItem
@@ -55,7 +56,7 @@ class ArchiveService(
         destinationUri: Uri,
         password: CharArray? = null,
     ) = withContext(Dispatchers.IO) {
-        require(sourceUris.isNotEmpty()) { "Choose at least one file." }
+        require(sourceUris.isNotEmpty()) { "Choose at least one file or folder." }
         require(password == null || password.size in MIN_PASSWORD_LENGTH..MAX_PASSWORD_LENGTH) {
             "Archive passwords must contain between $MIN_PASSWORD_LENGTH and $MAX_PASSWORD_LENGTH characters."
         }
@@ -79,26 +80,11 @@ class ArchiveService(
 
             val staged = File(workspace, "input").apply { mkdirs() }
             val usedNames = mutableSetOf<String>()
-            var stagedTotal = 0L
-            val sourceFiles = sourceUris.mapIndexed { index, uri ->
-                coroutineContext.ensureActive()
-                val source = DocumentFile.fromSingleUri(context, uri)
+            val budget = InputBudget()
+            val sourceFiles = sourceUris.map { uri ->
+                val source = DocNode.load(context.contentResolver, uri)
                     ?: error("Unable to open a selected source.")
-                require(source.isFile) { "Folders cannot be added to an archive yet." }
-                val requestedName = source.name ?: queryName(uri) ?: "file-${index + 1}"
-                val safeName = uniqueName(sanitizeName(requestedName), usedNames)
-                File(staged, safeName).also { target ->
-                    val copied = context.contentResolver.openInputStream(uri)?.use { input ->
-                        target.outputStream().use { output ->
-                            copyBounded(input, output, extractionLimits.maxFileBytes)
-                        }
-                    } ?: error("Unable to read $requestedName")
-                    if (Long.MAX_VALUE - stagedTotal < copied) error("Archive input size overflowed.")
-                    stagedTotal += copied
-                    require(stagedTotal <= extractionLimits.maxTotalUncompressedBytes) {
-                        "Selected files exceed the total archive input limit."
-                    }
-                }
+                stageForArchive(source, staged, usedNames, budget, depth = 1)
             }
 
             val encrypted = !password.isNullOrEmpty()
@@ -106,19 +92,21 @@ class ArchiveService(
             val zipFile = if (encrypted) ZipFile(archive, password) else ZipFile(archive)
             sourceFiles.forEach { file ->
                 coroutineContext.ensureActive()
-                zipFile.addFile(
-                    file,
-                    ZipParameters().apply {
-                        fileNameInZip = file.name
-                        compressionMethod = CompressionMethod.DEFLATE
-                        compressionLevel = CompressionLevel.NORMAL
-                        if (encrypted) {
-                            isEncryptFiles = true
-                            encryptionMethod = EncryptionMethod.AES
-                            aesKeyStrength = AesKeyStrength.KEY_STRENGTH_256
-                        }
-                    },
-                )
+                val parameters = ZipParameters().apply {
+                    compressionMethod = CompressionMethod.DEFLATE
+                    compressionLevel = CompressionLevel.NORMAL
+                    if (encrypted) {
+                        isEncryptFiles = true
+                        encryptionMethod = EncryptionMethod.AES
+                        aesKeyStrength = AesKeyStrength.KEY_STRENGTH_256
+                    }
+                }
+                if (file.isDirectory) {
+                    // Keeps the folder itself, everything below it, and folders that are empty.
+                    zipFile.addFolder(file, parameters)
+                } else {
+                    zipFile.addFile(file, parameters.apply { fileNameInZip = file.name })
+                }
                 require(archive.length() <= extractionLimits.maxArchiveBytes) {
                     "The generated archive exceeds the output safety limit."
                 }
@@ -130,9 +118,11 @@ class ArchiveService(
 
             journal.put(operation.succeeded(destinationUri))
         } catch (cancelled: CancellationException) {
+            removeEmptyOutput(destinationUri)
             journal.put(operation.cancelled())
             throw cancelled
         } catch (failure: Throwable) {
+            removeEmptyOutput(destinationUri)
             journal.put(operation.failed(failure.errorCode()))
             throw failure
         } finally {
@@ -319,6 +309,50 @@ class ArchiveService(
             "Unsafe archive path: ${header.fileName}"
         }
         return target
+    }
+
+    /** How much one archive has taken in so far, across every file and folder selected for it. */
+    private class InputBudget(var entries: Int = 0, var bytes: Long = 0L)
+
+    /** Copies [source], with everything below it, into [parent] under a name safe for a ZIP entry. */
+    private suspend fun stageForArchive(
+        source: DocNode,
+        parent: File,
+        usedNames: MutableSet<String>,
+        budget: InputBudget,
+        depth: Int,
+    ): File {
+        coroutineContext.ensureActive()
+        require(depth <= extractionLimits.maxPathDepth) { "Folders are nested too deeply for one archive." }
+        budget.entries += 1
+        require(budget.entries <= extractionLimits.maxEntries) {
+            "One archive can hold up to ${extractionLimits.maxEntries} files and folders."
+        }
+        val target = File(parent, uniqueName(sanitizeName(source.name), usedNames))
+        if (source.isDirectory) {
+            check(target.mkdirs()) { "Unable to prepare ${source.name}." }
+            val namesInside = mutableSetOf<String>()
+            source.children(context.contentResolver).forEach { child ->
+                stageForArchive(child, target, namesInside, budget, depth + 1)
+            }
+            return target
+        }
+        budget.bytes += context.contentResolver.openInputStream(source.uri)?.use { input ->
+            target.outputStream().use { output -> copyBounded(input, output, extractionLimits.maxFileBytes) }
+        } ?: error("Unable to read ${source.name}")
+        require(budget.bytes <= extractionLimits.maxTotalUncompressedBytes) {
+            "Selected files exceed the total archive input limit."
+        }
+        return target
+    }
+
+    /** The save dialog creates the file before anything is written; an empty one is no archive. */
+    private fun removeEmptyOutput(uri: Uri) {
+        runCatching {
+            DocNode.load(context.contentResolver, uri)
+                ?.takeIf { it.size == 0L }
+                ?.delete(context.contentResolver)
+        }
     }
 
     private fun rollbackExtraction(root: DocumentFile?): Boolean {

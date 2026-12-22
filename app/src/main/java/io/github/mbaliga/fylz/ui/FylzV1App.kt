@@ -686,12 +686,17 @@ private fun FylzV1Workspace(
         ActivityResultContracts.CreateDocument("application/zip"),
     ) { destination ->
         if (destination != null && selectedEntries.isNotEmpty()) {
+            val sources = selectedEntries.map { it.uri }
             scope.launch {
-                loading = true
-                runCatching { archiveService.createZip(selectedEntries.map { it.uri }, destination) }
-                    .onSuccess { toast("Archive created") }
-                    .onFailure { toast(it.message ?: "Unable to create archive") }
-                loading = false
+                runCatching {
+                    operationRunner.run(FileOperationType.ARCHIVE, "Creating archive") {
+                        archiveService.createZip(sources, destination)
+                    }.await()
+                }.onSuccess {
+                    toast("Archive created")
+                    clearSelection()
+                    refresh()
+                }.onFailure { toast(it.message ?: "Unable to create archive") }
             }
         }
     }
