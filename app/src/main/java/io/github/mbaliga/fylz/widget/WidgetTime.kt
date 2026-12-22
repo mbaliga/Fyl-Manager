@@ -45,9 +45,8 @@ object WidgetTime {
     /**
      * The next time the wall clock reads [hour]:[minute] strictly after [nowMillis].
      *
-     * Mirrors `BackupScheduler.delayUntil`, which is how a daily backup plan's first window is
-     * placed. Across a daylight-saving gap `ZonedDateTime` moves the time forward, as the
-     * scheduler's own arithmetic does.
+     * `BackupScheduler` places a daily backup plan's first window with this too. Across a
+     * daylight-saving gap `ZonedDateTime` moves the time forward.
      */
     fun nextDailyWindow(hour: Int, minute: Int, nowMillis: Long, zone: ZoneId): Long {
         require(hour in 0..23 && minute in 0..59)

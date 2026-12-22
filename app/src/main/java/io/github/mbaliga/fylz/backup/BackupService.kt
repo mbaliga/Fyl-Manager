@@ -3,7 +3,7 @@ package io.github.mbaliga.fylz.backup
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
-import androidx.documentfile.provider.DocumentFile
+import io.github.mbaliga.fylz.operations.DocNode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -23,6 +23,8 @@ class BackupService(
     private val context: Context,
     private val store: BackupStore = BackupStore(context),
 ) {
+    private val resolver get() = context.contentResolver
+
     suspend fun runBackup(
         planId: String,
         trigger: BackupTrigger = BackupTrigger.MANUAL,
@@ -36,14 +38,14 @@ class BackupService(
         )
         store.putRun(run)
 
-        val source = DocumentFile.fromTreeUri(context, Uri.parse(plan.sourceTreeUri))
+        val source = loadTree(Uri.parse(plan.sourceTreeUri))
             ?: return@withContext finish(run, BackupRunStatus.FAILED, "Source folder is unavailable.")
-        val destination = DocumentFile.fromTreeUri(context, Uri.parse(plan.destinationTreeUri))
+        val destination = loadTree(Uri.parse(plan.destinationTreeUri))
             ?: return@withContext finish(run, BackupRunStatus.FAILED, "Backup destination is unavailable.")
-        if (!source.isDirectory || !source.canRead()) {
-            return@withContext finish(run, BackupRunStatus.FAILED, "Source folder is not readable.")
+        if (!source.isDirectory) {
+            return@withContext finish(run, BackupRunStatus.FAILED, "The source is not a folder.")
         }
-        if (!destination.isDirectory || !destination.canWrite()) {
+        if (!destination.isDirectory || !destination.canWrite) {
             return@withContext finish(run, BackupRunStatus.FAILED, "Backup destination is not writable.")
         }
         if (sameDocument(source.uri, destination.uri)) {
@@ -59,12 +61,12 @@ class BackupService(
 
         val snapshotId = UUID.randomUUID().toString()
         val incompleteName = ".fylz-backup-incomplete-$snapshotId"
-        val staging = destination.createDirectory(incompleteName)
+        val staging = runCatching { destination.createChild(resolver, DIRECTORY, incompleteName) }.getOrNull()
             ?: return@withContext finish(run, BackupRunStatus.FAILED, "Unable to create backup staging folder.")
 
         try {
             val state = CopyState()
-            source.listFiles().sortedBy { it.name.orEmpty().lowercase(Locale.ROOT) }.forEach { child ->
+            source.children(resolver).sortedBy { it.name.lowercase(Locale.ROOT) }.forEach { child ->
                 val childName = validatedSourceName(child)
                 copyIntoSnapshot(
                     source = child,
@@ -81,7 +83,7 @@ class BackupService(
                 backupId = snapshotId,
                 planId = plan.id,
                 sourceTreeUri = plan.sourceTreeUri,
-                sourceDisplayName = source.name ?: plan.name,
+                sourceDisplayName = source.name.ifBlank { plan.name },
                 createdAtMillis = createdAt,
                 entries = state.entries.sortedBy(BackupManifestEntry::relativePath),
             )
@@ -89,27 +91,26 @@ class BackupService(
             check(validation.allowed) { validation.reason ?: "Backup manifest validation failed." }
             val manifestBytes = encodeManifest(manifest).toByteArray(Charsets.UTF_8)
             val manifestHash = sha256(manifestBytes)
-            val manifestFile = staging.createFile("application/json", BackupManifestPolicy.MANIFEST_FILE)
-                ?: error("Unable to create backup manifest.")
-            context.contentResolver.openOutputStream(manifestFile.uri, "w")?.use { output ->
+            val manifestFile = createNamed(staging, FILE, BackupManifestPolicy.MANIFEST_FILE)
+            resolver.openOutputStream(manifestFile.uri, "w")?.use { output ->
                 output.write(manifestBytes)
                 output.flush()
             } ?: error("Unable to write backup manifest.")
 
             val finalName = uniqueSnapshotName(
                 destination = destination,
-                sourceName = source.name ?: plan.name,
+                sourceName = source.name.ifBlank { plan.name },
                 createdAtMillis = createdAt,
             )
-            check(staging.renameTo(finalName)) {
-                "Backup data is complete, but the provider could not finalize its folder name."
+            val finished = runCatching { staging.rename(resolver, finalName) }.getOrElse {
+                error("Backup data is complete, but the provider could not finalize its folder name.")
             }
             val snapshot = BackupSnapshotRecord(
                 id = snapshotId,
                 planId = plan.id,
-                snapshotTreeUri = staging.uri.toString(),
-                displayName = staging.name ?: finalName,
-                sourceDisplayName = source.name ?: plan.name,
+                snapshotTreeUri = finished.uri.toString(),
+                displayName = finished.name,
+                sourceDisplayName = source.name.ifBlank { plan.name },
                 createdAtMillis = createdAt,
                 fileCount = state.fileCount,
                 directoryCount = state.directoryCount,
@@ -129,13 +130,13 @@ class BackupService(
                 snapshotId = snapshot.id,
             )
         } catch (cancelled: CancellationException) {
-            val removed = staging.delete()
+            val removed = staging.delete(resolver)
             val status = if (removed) BackupRunStatus.CANCELLED else BackupRunStatus.NEEDS_ATTENTION
             val message = if (removed) "Backup cancelled." else "Backup cancelled; incomplete staging data could not be removed."
             finish(run, status, message)
             throw cancelled
         } catch (failure: Throwable) {
-            val removed = staging.delete()
+            val removed = staging.delete(resolver)
             finish(
                 run = run,
                 status = if (removed) BackupRunStatus.FAILED else BackupRunStatus.NEEDS_ATTENTION,
@@ -155,20 +156,20 @@ class BackupService(
     ): BackupRestoreResult = withContext(Dispatchers.IO) {
         val snapshot = store.snapshots().firstOrNull { it.id == snapshotId }
             ?: return@withContext BackupRestoreResult(BackupRestoreStatus.INVALID_BACKUP, message = "Backup record not found.")
-        val snapshotRoot = DocumentFile.fromSingleUri(context, Uri.parse(snapshot.snapshotTreeUri))
+        val snapshotRoot = loadTree(Uri.parse(snapshot.snapshotTreeUri))
             ?: return@withContext BackupRestoreResult(BackupRestoreStatus.SOURCE_UNAVAILABLE, message = "Backup folder is unavailable.")
-        val destination = DocumentFile.fromTreeUri(context, destinationTreeUri)
+        val destination = loadTree(destinationTreeUri)
             ?: return@withContext BackupRestoreResult(BackupRestoreStatus.DESTINATION_UNAVAILABLE, message = "Restore destination is unavailable.")
-        if (!snapshotRoot.isDirectory || !snapshotRoot.canRead()) {
+        if (!snapshotRoot.isDirectory) {
             return@withContext BackupRestoreResult(BackupRestoreStatus.SOURCE_UNAVAILABLE, message = "Backup folder is not readable.")
         }
-        if (!destination.isDirectory || !destination.canWrite()) {
+        if (!destination.isDirectory || !destination.canWrite) {
             return@withContext BackupRestoreResult(BackupRestoreStatus.DESTINATION_UNAVAILABLE, message = "Restore destination is not writable.")
         }
 
-        val manifestFile = snapshotRoot.findFile(BackupManifestPolicy.MANIFEST_FILE)
+        val manifestFile = snapshotRoot.findChild(resolver, BackupManifestPolicy.MANIFEST_FILE)
             ?: return@withContext BackupRestoreResult(BackupRestoreStatus.INVALID_BACKUP, message = "Backup manifest is missing.")
-        val manifestBytes = context.contentResolver.openInputStream(manifestFile.uri)?.use { it.readBytes() }
+        val manifestBytes = resolver.openInputStream(manifestFile.uri)?.use { it.readBytes() }
             ?: return@withContext BackupRestoreResult(BackupRestoreStatus.INVALID_BACKUP, message = "Backup manifest is unreadable.")
         if (sha256(manifestBytes) != snapshot.manifestSha256) {
             return@withContext BackupRestoreResult(BackupRestoreStatus.INVALID_BACKUP, message = "Backup manifest verification failed.")
@@ -187,33 +188,33 @@ class BackupService(
         }
 
         val restoreName = uniqueDirectoryName(destination, "Restored ${generatedSegment(snapshot.sourceDisplayName)}")
-        val restoreRoot = destination.createDirectory(restoreName)
+        val restoreRoot = runCatching { destination.createChild(resolver, DIRECTORY, restoreName) }.getOrNull()
             ?: return@withContext BackupRestoreResult(BackupRestoreStatus.DESTINATION_UNAVAILABLE, message = "Unable to create restore folder.")
         var restoredFiles = 0
         var restoredBytes = 0L
         try {
+            // Parents before children, so every folder exists before anything is put in it.
             val entries = manifest.entries.sortedWith(
                 compareBy<BackupManifestEntry> { it.relativePath.count { char -> char == '/' } }
                     .thenByDescending(BackupManifestEntry::directory),
             )
+            val sourceFolders = FolderCache(snapshotRoot)
+            val restoredFolders = mutableMapOf("" to restoreRoot)
             entries.forEach { entry ->
                 coroutineContext.ensureActive()
-                val parent = ensureParent(restoreRoot, entry.relativePath.substringBeforeLast('/', ""))
+                val parentPath = entry.relativePath.substringBeforeLast('/', "")
+                val parent = restoredFolders[parentPath] ?: error("Backup folder $parentPath is missing.")
                 val name = entry.relativePath.substringAfterLast('/')
                 if (entry.directory) {
-                    check(parent.findFile(name) == null) { "Restore path collision at ${entry.relativePath}." }
-                    parent.createDirectory(name) ?: error("Unable to create ${entry.relativePath}.")
+                    restoredFolders[entry.relativePath] = createNamed(parent, DIRECTORY, name)
                 } else {
-                    check(parent.findFile(name) == null) { "Restore path collision at ${entry.relativePath}." }
-                    val sourceFile = findRelative(snapshotRoot, entry.relativePath)
+                    val sourceFile = sourceFolders.find(entry.relativePath)
                         ?: error("Backup file ${entry.relativePath} is missing.")
-                    val target = parent.createFile(entry.mimeType ?: "application/octet-stream", name)
-                        ?: error("Unable to restore ${entry.relativePath}.")
+                    val target = createNamed(parent, FILE, name)
                     val actual = copyAndHash(sourceFile.uri, target.uri) { bytes ->
                         onProgress(BackupProgress(name, restoredFiles, restoredBytes + bytes))
                     }
                     if (actual.bytes != entry.sizeBytes || actual.sha256 != entry.sha256) {
-                        target.delete()
                         error("Backup file verification failed for ${entry.relativePath}.")
                     }
                     restoredFiles += 1
@@ -227,7 +228,7 @@ class BackupService(
                 restoredBytes = restoredBytes,
             )
         } catch (cancelled: CancellationException) {
-            val removed = restoreRoot.delete()
+            val removed = restoreRoot.delete(resolver)
             if (!removed) {
                 return@withContext BackupRestoreResult(
                     status = BackupRestoreStatus.FAILED_ROLLBACK_INCOMPLETE,
@@ -239,7 +240,7 @@ class BackupService(
             }
             throw cancelled
         } catch (failure: Throwable) {
-            val removed = restoreRoot.delete()
+            val removed = restoreRoot.delete(resolver)
             BackupRestoreResult(
                 status = if (removed) BackupRestoreStatus.FAILED_ROLLED_BACK else BackupRestoreStatus.FAILED_ROLLBACK_INCOMPLETE,
                 restoredRootUri = if (removed) null else restoreRoot.uri.toString(),
@@ -255,15 +256,14 @@ class BackupService(
 
     fun deleteSnapshot(snapshotId: String): Boolean {
         val snapshot = store.snapshots().firstOrNull { it.id == snapshotId } ?: return false
-        val file = DocumentFile.fromSingleUri(context, Uri.parse(snapshot.snapshotTreeUri)) ?: return false
-        if (!file.delete()) return false
+        if (!removeSnapshotFolder(snapshot)) return false
         store.removeSnapshot(snapshotId)
         return true
     }
 
     private suspend fun copyIntoSnapshot(
-        source: DocumentFile,
-        destination: DocumentFile,
+        source: DocNode,
+        destination: DocNode,
         relativePath: String,
         state: CopyState,
         onProgress: (BackupProgress) -> Unit,
@@ -280,8 +280,7 @@ class BackupService(
         check(state.normalizedPaths.add(key)) { "Source contains duplicate or case-colliding paths." }
         if (source.isDirectory) {
             val sourceName = validatedSourceName(source)
-            val target = destination.createDirectory(sourceName)
-                ?: error("Unable to create $relativePath.")
+            val target = createNamed(destination, DIRECTORY, sourceName)
             state.directoryCount += 1
             state.entries += BackupManifestEntry(
                 relativePath = relativePath,
@@ -289,9 +288,9 @@ class BackupService(
                 mimeType = null,
                 sizeBytes = 0L,
                 sha256 = null,
-                lastModifiedMillis = source.lastModified().takeIf { it > 0L },
+                lastModifiedMillis = source.lastModified?.takeIf { it > 0L },
             )
-            source.listFiles().sortedBy { it.name.orEmpty().lowercase(Locale.ROOT) }.forEach { child ->
+            source.children(resolver).sortedBy { it.name.lowercase(Locale.ROOT) }.forEach { child ->
                 val childName = validatedSourceName(child)
                 copyIntoSnapshot(
                     source = child,
@@ -305,16 +304,14 @@ class BackupService(
             }
             return
         }
-        require(source.isFile) { "Unsupported source entry: $relativePath" }
         val sourceName = validatedSourceName(source)
-        val target = destination.createFile(source.type ?: "application/octet-stream", sourceName)
-            ?: error("Unable to create $relativePath.")
+        val target = createNamed(destination, FILE, sourceName)
         try {
             val result = copyAndHash(source.uri, target.uri) { bytes ->
                 onProgress(BackupProgress(sourceName, state.fileCount, state.totalBytes + bytes))
             }
-            val targetLength = target.length()
-            if (targetLength >= 0L && targetLength != result.bytes) {
+            val targetLength = target.refresh(resolver)?.size
+            if (targetLength != null && targetLength != result.bytes) {
                 error("Provider reported an incomplete copy for $relativePath.")
             }
             state.fileCount += 1
@@ -322,13 +319,13 @@ class BackupService(
             state.entries += BackupManifestEntry(
                 relativePath = relativePath,
                 directory = false,
-                mimeType = source.type,
+                mimeType = source.mimeType,
                 sizeBytes = result.bytes,
                 sha256 = result.sha256,
-                lastModifiedMillis = source.lastModified().takeIf { it > 0L },
+                lastModifiedMillis = source.lastModified?.takeIf { it > 0L },
             )
         } catch (failure: Throwable) {
-            target.delete()
+            target.delete(resolver)
             throw failure
         }
     }
@@ -339,8 +336,8 @@ class BackupService(
         onBytes: (Long) -> Unit,
     ): CopyResult {
         val digest = MessageDigest.getInstance("SHA-256")
-        val input = context.contentResolver.openInputStream(sourceUri) ?: error("Unable to read backup data.")
-        val output = context.contentResolver.openOutputStream(destinationUri, "w") ?: error("Unable to write backup data.")
+        val input = resolver.openInputStream(sourceUri) ?: error("Unable to read backup data.")
+        val output = resolver.openOutputStream(destinationUri, "w") ?: error("Unable to write backup data.")
         var total = 0L
         DigestInputStream(input, digest).use { source ->
             output.use { target ->
@@ -362,8 +359,7 @@ class BackupService(
     private fun pruneSnapshots(plan: BackupPlan) {
         val excess = store.snapshots(plan.id).drop(plan.retentionCount)
         excess.forEach { snapshot ->
-            val file = DocumentFile.fromSingleUri(context, Uri.parse(snapshot.snapshotTreeUri))
-            if (file?.delete() == true) store.removeSnapshot(snapshot.id)
+            if (removeSnapshotFolder(snapshot)) store.removeSnapshot(snapshot.id)
         }
     }
 
@@ -379,43 +375,67 @@ class BackupService(
         snapshotId = snapshotId,
     ).also(store::putRun)
 
-    private fun uniqueSnapshotName(destination: DocumentFile, sourceName: String, createdAtMillis: Long): String {
+    private fun uniqueSnapshotName(destination: DocNode, sourceName: String, createdAtMillis: Long): String {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.US).format(Date(createdAtMillis))
         return uniqueDirectoryName(destination, "Fylz Backup - ${generatedSegment(sourceName)} - $stamp")
     }
 
-    private fun uniqueDirectoryName(destination: DocumentFile, base: String): String {
-        if (destination.findFile(base) == null) return base
-        var index = 2
-        while (index <= 9_999) {
-            val candidate = "$base ($index)"
-            if (destination.findFile(candidate) == null) return candidate
-            index += 1
-        }
-        error("Unable to find an available folder name.")
+    private fun uniqueDirectoryName(destination: DocNode, base: String): String {
+        val taken = destination.children(resolver).mapTo(mutableSetOf()) { it.name.lowercase(Locale.ROOT) }
+        if (base.lowercase(Locale.ROOT) !in taken) return base
+        return (2..9_999).asSequence()
+            .map { "$base ($it)" }
+            .firstOrNull { it.lowercase(Locale.ROOT) !in taken }
+            ?: error("Unable to find an available folder name.")
     }
 
-    private fun ensureParent(root: DocumentFile, relativeParent: String): DocumentFile {
-        if (relativeParent.isBlank()) return root
-        var current = root
-        relativeParent.split('/').forEach { segment ->
-            current = current.findFile(segment)?.takeIf(DocumentFile::isDirectory)
-                ?: current.createDirectory(segment)
-                ?: error("Unable to create restore folder $relativeParent.")
+    /**
+     * Opens a folder from either form it is stored in: the tree uri the folder picker returned, or
+     * a document inside such a tree (every snapshot folder is one). Null when it is gone or its
+     * grant was revoked.
+     */
+    private fun loadTree(uri: Uri): DocNode? = runCatching {
+        val documentId = if (uri.pathSegments.contains("document")) {
+            DocumentsContract.getDocumentId(uri)
+        } else {
+            DocumentsContract.getTreeDocumentId(uri)
         }
-        return current
+        DocNode.load(resolver, DocumentsContract.buildDocumentUriUsingTree(uri, documentId))
+    }.getOrNull()
+
+    /**
+     * Creates a child under exactly [name]. The manifest records names, so a provider that adjusts
+     * one (an added extension, a "(1)" for a clash) would leave a file the restore cannot find.
+     */
+    private fun createNamed(parent: DocNode, mimeType: String, name: String): DocNode {
+        val created = parent.createChild(resolver, mimeType, name)
+        if (created.name == name) return created
+        val renamed = runCatching { created.rename(resolver, name) }.getOrNull()
+        if (renamed?.name == name) return renamed
+        (renamed ?: created).delete(resolver)
+        error("The destination could not store \"$name\" under its own name.")
     }
 
-    private fun findRelative(root: DocumentFile, path: String): DocumentFile? {
-        var current: DocumentFile = root
-        path.split('/').forEach { segment ->
-            current = current.findFile(segment) ?: return null
+    private fun removeSnapshotFolder(snapshot: BackupSnapshotRecord): Boolean =
+        loadTree(Uri.parse(snapshot.snapshotTreeUri))?.delete(resolver) == true
+
+    /** Finds files by relative path, listing each folder once however many files it holds. */
+    private inner class FolderCache(private val root: DocNode) {
+        private val listings = mutableMapOf<String, Map<String, DocNode>>()
+
+        fun find(path: String): DocNode? {
+            val parentPath = path.substringBeforeLast('/', "")
+            val listing = listings[parentPath] ?: run {
+                val parent = if (parentPath.isEmpty()) root else find(parentPath)
+                if (parent?.isDirectory != true) return null
+                parent.children(resolver).associateBy(DocNode::name).also { listings[parentPath] = it }
+            }
+            return listing[path.substringAfterLast('/')]
         }
-        return current
     }
 
-    private fun validatedSourceName(source: DocumentFile): String {
-        val name = source.name ?: error("A source entry has no display name.")
+    private fun validatedSourceName(source: DocNode): String {
+        val name = source.name
         val validation = BackupManifestPolicy.validateSourceSegment(name)
         check(validation.allowed) { validation.reason ?: "Invalid source entry name." }
         check(name != BackupManifestPolicy.MANIFEST_FILE) {
@@ -432,8 +452,8 @@ class BackupService(
         .take(120)
         .ifBlank { "Backup" }
 
-    private fun containsDocument(root: DocumentFile, targetUri: Uri): Boolean {
-        val queue = ArrayDeque<Pair<DocumentFile, Int>>()
+    private fun containsDocument(root: DocNode, targetUri: Uri): Boolean {
+        val queue = ArrayDeque<Pair<DocNode, Int>>()
         queue.add(root to 0)
         var visited = 0
         while (queue.isNotEmpty()) {
@@ -443,7 +463,7 @@ class BackupService(
                 "Source folder nesting exceeds the backup safety limit."
             }
             if (!current.isDirectory) continue
-            current.listFiles().forEach { child ->
+            current.children(resolver).forEach { child ->
                 visited += 1
                 require(visited <= BackupManifestPolicy.MAX_ENTRIES) {
                     "Source folder contains too many entries for one backup."
@@ -461,10 +481,11 @@ class BackupService(
 
     private fun documentIdentity(uri: Uri): String? = runCatching {
         val authority = uri.authority ?: return@runCatching null
-        val documentId = if (DocumentsContract.isTreeUri(uri)) {
-            DocumentsContract.getTreeDocumentId(uri)
-        } else {
+        // A folder inside a picked tree carries both ids; its own is the document one.
+        val documentId = if (uri.pathSegments.contains("document")) {
             DocumentsContract.getDocumentId(uri)
+        } else {
+            DocumentsContract.getTreeDocumentId(uri)
         }
         "$authority:$documentId"
     }.getOrNull()
@@ -534,4 +555,11 @@ class BackupService(
         var directoryCount: Int = 0,
         var totalBytes: Long = 0L,
     )
+
+    private companion object {
+        const val DIRECTORY = DocumentsContract.Document.MIME_TYPE_DIR
+
+        /** Neutral on purpose: some providers add an extension to match a specific type. */
+        const val FILE = "application/octet-stream"
+    }
 }

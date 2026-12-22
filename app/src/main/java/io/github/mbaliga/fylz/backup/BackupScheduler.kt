@@ -3,6 +3,7 @@ package io.github.mbaliga.fylz.backup
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.documentfile.provider.DocumentFile
@@ -17,46 +18,68 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import java.time.Duration
-import java.time.ZonedDateTime
+import io.github.mbaliga.fylz.widget.WidgetTime
+import kotlinx.coroutines.CancellationException
+import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 class BackupScheduler(private val context: Context) {
     private val workManager = WorkManager.getInstance(context)
 
+    /**
+     * Runs on every app start, so it leaves work that is already queued or running alone: opening
+     * Fylz must not cancel the backup that is in progress, or push back one waiting for a charger.
+     */
     fun reconcile(plans: List<BackupPlan> = BackupStore(context).plans()) {
-        plans.forEach(::schedule)
+        val runs = BackupStore(context).runs()
+        plans.forEach { plan ->
+            val drifted = BackupWindowPolicy.hasDrifted(
+                schedule = plan.schedule,
+                latestDailyRun = runs.firstOrNull { it.planId == plan.id && it.trigger == BackupTrigger.DAILY_WINDOW },
+                zone = ZoneId.systemDefault(),
+            )
+            enqueue(
+                plan = plan,
+                daily = if (drifted) ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE else ExistingPeriodicWorkPolicy.KEEP,
+                media = ExistingPeriodicWorkPolicy.KEEP,
+            )
+        }
     }
 
-    fun schedule(plan: BackupPlan) {
-        cancel(plan.id)
-        if (!plan.enabled || !plan.schedule.hasAutomaticTrigger) return
+    /** For a plan the user just saved: its new hour, conditions and triggers replace the old ones. */
+    fun schedule(plan: BackupPlan) = enqueue(
+        plan = plan,
+        daily = ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+        media = ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+    )
+
+    private fun enqueue(plan: BackupPlan, daily: ExistingPeriodicWorkPolicy, media: ExistingPeriodicWorkPolicy) {
         val constraints = constraints(plan.conditions)
-        if (plan.schedule.dailyEnabled) {
+        if (plan.enabled && plan.schedule.dailyEnabled) {
             val request = PeriodicWorkRequestBuilder<BackupWorker>(24, TimeUnit.HOURS)
-                .setInitialDelay(delayUntil(plan.schedule.dailyHour, plan.schedule.dailyMinute))
+                .setInitialDelay(
+                    delayUntil(plan.schedule.dailyHour, plan.schedule.dailyMinute),
+                    TimeUnit.MILLISECONDS,
+                )
                 .setConstraints(constraints)
                 .setInputData(data(plan.id, BackupTrigger.DAILY_WINDOW))
                 .addTag(tag(plan.id))
                 .build()
-            workManager.enqueueUniquePeriodicWork(
-                dailyName(plan.id),
-                ExistingPeriodicWorkPolicy.UPDATE,
-                request,
-            )
+            workManager.enqueueUniquePeriodicWork(dailyName(plan.id), daily, request)
+        } else {
+            workManager.cancelUniqueWork(dailyName(plan.id))
         }
-        if (plan.schedule.mediaCountEnabled) {
+        if (plan.enabled && plan.schedule.mediaCountEnabled) {
             val minutes = plan.schedule.mediaScanIntervalMinutes.toLong().coerceAtLeast(15L)
             val request = PeriodicWorkRequestBuilder<BackupWorker>(minutes, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .setInputData(data(plan.id, BackupTrigger.MEDIA_THRESHOLD))
                 .addTag(tag(plan.id))
                 .build()
-            workManager.enqueueUniquePeriodicWork(
-                mediaName(plan.id),
-                ExistingPeriodicWorkPolicy.UPDATE,
-                request,
-            )
+            workManager.enqueueUniquePeriodicWork(mediaName(plan.id), media, request)
+        } else {
+            workManager.cancelUniqueWork(mediaName(plan.id))
         }
     }
 
@@ -88,11 +111,9 @@ class BackupScheduler(private val context: Context) {
         )
         .build()
 
-    private fun delayUntil(hour: Int, minute: Int): Duration {
-        val now = ZonedDateTime.now()
-        var next = now.withHour(hour).withMinute(minute).withSecond(0).withNano(0)
-        if (!next.isAfter(now)) next = next.plusDays(1)
-        return Duration.between(now, next)
+    private fun delayUntil(hour: Int, minute: Int): Long {
+        val now = System.currentTimeMillis()
+        return WidgetTime.nextDailyWindow(hour, minute, now, ZoneId.systemDefault()) - now
     }
 
     private fun data(planId: String, trigger: BackupTrigger): Data = Data.Builder()
@@ -103,6 +124,26 @@ class BackupScheduler(private val context: Context) {
     private fun tag(id: String) = "fylz-backup-$id"
     private fun dailyName(id: String) = "fylz-backup-daily-$id"
     private fun mediaName(id: String) = "fylz-backup-media-$id"
+}
+
+/** When a daily backup has slipped so far from its chosen time that it should be placed again. */
+internal object BackupWindowPolicy {
+    private const val TOLERANCE_MILLIS = 60L * 60L * 1_000L
+
+    /**
+     * A 24-hour repeat counts from when the last run ended, so each late run moves the next one.
+     * A run still in progress never counts as drifted: placing it again would cancel it.
+     */
+    fun hasDrifted(schedule: BackupSchedule, latestDailyRun: BackupRunRecord?, zone: ZoneId): Boolean {
+        if (!schedule.dailyEnabled || latestDailyRun == null) return false
+        if (latestDailyRun.status == BackupRunStatus.RUNNING || latestDailyRun.status == BackupRunStatus.QUEUED) return false
+        val window = Instant.ofEpochMilli(latestDailyRun.startedAtMillis).atZone(zone)
+            .withHour(schedule.dailyHour).withMinute(schedule.dailyMinute).withSecond(0).withNano(0)
+        val started = latestDailyRun.startedAtMillis
+        // The nearest window may be the day before's: 23:30 started at 00:10 is 40 minutes late.
+        return listOf(window.minusDays(1), window, window.plusDays(1))
+            .minOf { kotlin.math.abs(started - it.toInstant().toEpochMilli()) } > TOLERANCE_MILLIS
+    }
 }
 
 class BackupWorker(
@@ -151,8 +192,22 @@ class BackupWorker(
                 }
             }
 
-            setForeground(createForegroundInfo(plan.name, "Preparing backup…", 0))
+            // Android 12+ can refuse a foreground service to work that starts while Fylz is in the
+            // background. The backup still runs then, as ordinary background work.
+            val foreground = try {
+                setForeground(createForegroundInfo(plan.name, "Preparing backup…", 0))
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled // Also an IllegalStateException, and must not be mistaken for a refusal.
+            } catch (_: IllegalStateException) {
+                false
+            }
+            var lastReportAt = 0L
             val run = BackupService(applicationContext).runBackup(plan.id, trigger) { progress ->
+                // Called for every buffer copied; the lease and the notification are written once a second.
+                val now = System.currentTimeMillis()
+                if (now - lastReportAt < PROGRESS_INTERVAL_MILLIS) return@runBackup
+                lastReportAt = now
                 store.refreshLease(plan.id, lease)
                 setProgressAsync(
                     Data.Builder()
@@ -161,13 +216,15 @@ class BackupWorker(
                         .putLong(KEY_PROGRESS_BYTES, progress.completedBytes)
                         .build(),
                 )
-                setForegroundAsync(
-                    createForegroundInfo(
-                        plan.name,
-                        "${progress.completedFiles} files · ${formatBytes(progress.completedBytes)}",
-                        progress.completedFiles,
-                    ),
-                )
+                if (foreground) {
+                    setForegroundAsync(
+                        createForegroundInfo(
+                            plan.name,
+                            "${progress.completedFiles} files · ${formatBytes(progress.completedBytes)}",
+                            progress.completedFiles,
+                        ),
+                    )
+                }
             }
             when (run.status) {
                 BackupRunStatus.SUCCEEDED,
@@ -179,6 +236,8 @@ class BackupWorker(
                 BackupRunStatus.CANCELLED -> Result.failure()
                 else -> Result.retry()
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Throwable) {
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         } finally {
@@ -242,7 +301,12 @@ class BackupWorker(
             .setOngoing(true)
             .setProgress(0, progress, true)
             .build()
-        return ForegroundInfo(NOTIFICATION_ID_BASE + title.hashCode().and(0x0fff), notification)
+        return ForegroundInfo(
+            NOTIFICATION_ID_BASE + title.hashCode().and(0x0fff),
+            notification,
+            // Must match the service's type in the manifest; required from Android 14.
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+        )
     }
 
     private fun formatBytes(bytes: Long): String = when {
@@ -260,6 +324,7 @@ class BackupWorker(
         const val KEY_PROGRESS_BYTES = "progress_bytes"
         private const val CHANNEL_ID = "fylz_backups"
         private const val NOTIFICATION_ID_BASE = 8_200
+        private const val PROGRESS_INTERVAL_MILLIS = 1_000L
         private const val MAX_MEDIA_DEPTH = 64
         private const val MAX_MEDIA_ENTRIES = 250_000
         private val MEDIA_EXTENSIONS = setOf(

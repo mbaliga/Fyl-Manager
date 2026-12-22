@@ -2,12 +2,25 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!--
+        Without this, Android 11+ hides every third-party DocumentsProvider from Fylz, USB drivers
+        and cloud apps included, and SafStorageProvider would list only the platform's own.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+        </intent>
+    </queries>
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Normal (non-dangerous) permission, no runtime request needed: required for
          HyleTabHaptics.settle()'s direct VibratorManager.vibrate() call. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Progress of a running backup. Asked for when the user saves a scheduled backup plan
+         (ui/BackupOverlay.kt); backups run without it, only silently. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!--
         Fylz is a file manager: full filesystem access is its default posture, not an opt-in
@@ -66,9 +79,13 @@
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
+        <!--
+            These three are not exported. The launcher shortcuts in res/xml/shortcuts.xml still open
+            them: Android starts a static shortcut on behalf of the app that published it.
+        -->
         <activity
             android:name=".PostV1ToolsActivity"
-            android:exported="true"
+            android:exported="false"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize" />
 
@@ -76,20 +93,16 @@
             IndexManagerActivity was never declared, which made the whole index/ package
             unreachable at runtime — starting it threw ActivityNotFoundException. Declared here
             and reached from the Tools surface and a launcher shortcut.
-
-            exported="true" matches its two sibling tool activities: a static launcher shortcut
-            is started by the launcher process, not by Fylz, so the target must be exported for the
-            shortcut in res/xml/shortcuts.xml to work.
         -->
         <activity
             android:name=".IndexManagerActivity"
-            android:exported="true"
+            android:exported="false"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".OperationHistoryActivity"
-            android:exported="true"
+            android:exported="false"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize" />
 
