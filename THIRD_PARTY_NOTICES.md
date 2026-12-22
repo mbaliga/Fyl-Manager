@@ -17,14 +17,23 @@ The resolved release graph contains the following open-source families distribut
 - OkHttp and Okio
 - zip4j
 - Apache Commons Compress
-- sshj and smbj, with mbassador (MIT)
+- Apache Commons IO and Commons Codec
+- AndroidX Media3, Emoji2, Window and Graphics
+- sshj, smbj and asn-one
+- Guava
 - JSpecify annotations
 - `javax.inject`
-- Guava `listenablefuture`
 
 The exact artifacts and versions are available in the `release-runtime-dependencies` workflow artifact.
 
 Copyright notices and licence texts must be preserved according to each project's distribution requirements. Fylz's packaging configuration removes duplicate `META-INF` licence resources from the APK to avoid Android packaging collisions; that technical exclusion does not change or waive any licence obligation.
+
+## Other open-source licences
+
+- Bouncy Castle (`bcprov`, `bcpkix`, `bcutil`) — Bouncy Castle Licence, an MIT-style licence
+- MBassador — MIT License
+- SLF4J API — MIT License
+- XZ for Java — BSD Zero Clause License
 
 ## Google-distributed SDKs and services
 
@@ -43,6 +52,8 @@ The scanner is invoked only after an explicit user action. Availability and impl
 ## Test-only dependency
 
 - JUnit 4.13.2 — Eclipse Public License 1.0
+- Robolectric — MIT License
+- JSON-java (`org.json`) — public domain
 
 ## Release review procedure
 
