@@ -49,7 +49,7 @@ data class RecoveryWidgetModel(
         fun from(records: List<RecycleRecord>, operations: List<FileOperation>): RecoveryWidgetModel {
             val sizes = records.map(RecycleRecord::sizeBytes)
             val attention = operations
-                .filter { it.state == OperationState.NEEDS_ATTENTION }
+                .filter { it.state == OperationState.NEEDS_ATTENTION || it.state == OperationState.INTERRUPTED }
                 .sortedByDescending(FileOperation::updatedAtMillis)
                 .map { operation ->
                     val codes = operation.items.mapNotNull { it.errorCode }.toSet()

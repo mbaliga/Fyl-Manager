@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.mbaliga.fylz.FylzApplication
 import io.github.mbaliga.fylz.operations.FileOperation
 import io.github.mbaliga.fylz.operations.FileOperationService
 import io.github.mbaliga.fylz.operations.FileOperationType
@@ -86,6 +87,7 @@ fun FylzAppShell(
     val scope = rememberCoroutineScope()
     val journal = remember { OperationJournal(context.applicationContext) }
     val fileOperations = remember { FileOperationService(context.applicationContext) }
+    val operationRunner = remember { (context.applicationContext as FylzApplication).operationRunner }
     var showHistory by remember { mutableStateOf(false) }
     var operations by remember { mutableStateOf(journal.list()) }
 
@@ -139,23 +141,26 @@ fun FylzAppShell(
                     } else {
                         scope.launch {
                             runCatching {
-                                when (plan) {
-                                    is OperationRetryPlan.Transfer -> when (plan.type) {
-                                        FileOperationType.COPY -> fileOperations.copy(
-                                            sourceUris = plan.sourceUris,
-                                            destinationTreeUri = plan.destinationTreeUri,
-                                            conflictPolicy = plan.conflictPolicy,
-                                        )
-                                        FileOperationType.MOVE -> fileOperations.move(
-                                            sourceUris = plan.sourceUris,
-                                            destinationTreeUri = plan.destinationTreeUri,
-                                            conflictPolicy = plan.conflictPolicy,
-                                        )
-                                        else -> error("Unsupported retry type.")
+                                // On the app-scoped runner, like the first attempt was.
+                                operationRunner.run(operation.type, "Retrying") {
+                                    when (plan) {
+                                        is OperationRetryPlan.Transfer -> when (plan.type) {
+                                            FileOperationType.COPY -> fileOperations.copy(
+                                                sourceUris = plan.sourceUris,
+                                                destinationTreeUri = plan.destinationTreeUri,
+                                                conflictPolicy = plan.conflictPolicy,
+                                            )
+                                            FileOperationType.MOVE -> fileOperations.move(
+                                                sourceUris = plan.sourceUris,
+                                                destinationTreeUri = plan.destinationTreeUri,
+                                                conflictPolicy = plan.conflictPolicy,
+                                            )
+                                            else -> error("Unsupported retry type.")
+                                        }
+                                        is OperationRetryPlan.FinishMoveCleanup ->
+                                            fileOperations.finishMoveCleanup(plan.operationId)
                                     }
-                                    is OperationRetryPlan.FinishMoveCleanup ->
-                                        fileOperations.finishMoveCleanup(plan.operationId)
-                                }
+                                }.await()
                             }.onSuccess {
                                 Toast.makeText(context, "Recovery action completed.", Toast.LENGTH_LONG).show()
                             }.onFailure { failure ->
@@ -180,7 +185,9 @@ private fun RecoveryHome(
     onOpenOperations: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val attentionCount = operations.count { it.state == OperationState.NEEDS_ATTENTION }
+    val attentionCount = operations.count {
+        it.state == OperationState.NEEDS_ATTENTION || it.state == OperationState.INTERRUPTED
+    }
     Column(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier

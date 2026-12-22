@@ -105,10 +105,12 @@ class RecycleBinService(
             val itemId = UUID.randomUUID().toString()
             val container = recycleRoot.createChild(resolver, DocumentsContract.Document.MIME_TYPE_DIR, itemId)
             var recordStored = false
+            // Once the original may be gone, wholly or in part, the copy in the bin is the only one
+            // guaranteed complete. From then on nothing below may delete it.
+            var keepCopy = false
 
             try {
                 val recycled = copyDocument(source, container, displayName)
-                verifyCopy(source, recycled)
                 val record = RecycleRecord(
                     itemId = itemId,
                     originalUri = sourceUri,
@@ -123,9 +125,13 @@ class RecycleBinService(
 
                 store.put(record)
                 recordStored = true
-                check(source.delete(resolver)) {
-                    "The item was copied to the recycle bin, but the provider refused to remove the original."
+                if (!source.delete(resolver)) {
+                    // A refused file is untouched, so its copy can go. A folder may have lost some of
+                    // its contents before the refusal.
+                    keepCopy = source.isDirectory
+                    error("The item was copied to the recycle bin, but the provider refused to remove the original.")
                 }
+                keepCopy = true
 
                 if (journaled) {
                     operation = operation.copy(
@@ -143,8 +149,10 @@ class RecycleBinService(
                 }
                 return record
             } catch (failure: Throwable) {
-                if (recordStored) store.remove(itemId)
-                container.delete(resolver)
+                if (!keepCopy) {
+                    if (recordStored) store.remove(itemId)
+                    container.delete(resolver)
+                }
                 throw failure
             }
         } catch (cancelled: CancellationException) {
@@ -231,7 +239,6 @@ class RecycleBinService(
             val staged = copyDocument(recycled, destination, plan.stagingName)
             var destinationFinalized = false
             try {
-                verifyCopy(recycled, staged)
                 // On a failed finalize (rename/replace), the recycle record must stay exactly as
                 // it was: the recycled copy is still there, still restorable, and this throws
                 // rather than reporting success.
@@ -384,17 +391,19 @@ class RecycleBinService(
             coroutineContext.ensureActive()
             val recycled = DocNode.load(resolver, record.recycledUri) ?: continue
             val newContainer = recycleRoot.createChild(resolver, DocumentsContract.Document.MIME_TYPE_DIR, record.itemId)
+            var recordMoved = false
             try {
                 val moved = copyDocument(recycled, newContainer, record.originalDisplayName)
-                verifyCopy(recycled, moved)
                 store.put(record.copy(recycledUri = moved.uri, containerUri = newContainer.uri))
+                // The record points at the new copy now, so a failure from here on must not remove it.
+                recordMoved = true
                 check(recycled.delete(resolver)) {
                     "Moved ${record.originalDisplayName} into .fylz-trash, but the provider refused to remove " +
                         "the old copy."
                 }
                 record.containerUri?.let { oldContainer -> DocNode.load(resolver, oldContainer)?.delete(resolver) }
             } catch (failure: Throwable) {
-                newContainer.delete(resolver)
+                if (!recordMoved) newContainer.delete(resolver)
                 throw failure
             }
         }
@@ -468,7 +477,7 @@ class RecycleBinService(
             val output = resolver.openOutputStream(target.uri, "w") ?: error("Unable to write $requestedName.")
             input.use { sourceStream ->
                 output.use { targetStream ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    val buffer = ByteArray(COPY_BUFFER_BYTES)
                     while (true) {
                         coroutineContext.ensureActive()
                         val count = sourceStream.read(buffer)
@@ -478,7 +487,11 @@ class RecycleBinService(
                     targetStream.flush()
                 }
             }
-            return target.refresh(resolver) ?: error("$requestedName was written but has already vanished.")
+            val written = target.refresh(resolver) ?: error("$requestedName was written but has already vanished.")
+            // Every file at every depth, not only the item itself: a folder has no size to compare,
+            // so a truncated file inside one would otherwise go unnoticed and the original be deleted.
+            verifyCopy(source, written)
+            return written
         } catch (failure: Throwable) {
             target.delete(resolver)
             throw failure
