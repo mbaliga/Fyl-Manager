@@ -184,14 +184,32 @@ class RecycleBinService(
         }
     }
 
+    /** A folder the user picked: the picker returns a tree, which has to be opened as a document. */
+    private fun loadRestoreFolder(treeUri: Uri): DocNode {
+        val documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))
+        val folder = DocNode.load(resolver, documentUri) ?: error("Unable to open the restore destination.")
+        require(folder.isDirectory && folder.canWrite) { "The restore destination is not writable." }
+        return folder
+    }
+
+    /**
+     * Puts an item back where it was recycled from. When that folder no longer exists this throws
+     * [OriginalFolderGoneException] and the item stays in the bin; call again with
+     * [fallbackDestinationTreeUri], a folder the user picked.
+     */
     suspend fun restore(
         itemId: String,
         fallbackDestinationTreeUri: Uri? = null,
         conflictPolicy: ConflictPolicy = ConflictPolicy.ASK,
     ): Uri = withContext(Dispatchers.IO) {
         val record = store.find(itemId) ?: error("Recycle record not found.")
-        val destinationUri = record.originalParentUri ?: fallbackDestinationTreeUri
-            ?: error("The original folder is unavailable. Choose a restore destination.")
+        val original = record.originalParentUri
+            ?.let { uri -> runCatching { DocNode.load(resolver, uri) }.getOrNull() }
+            ?.takeIf { it.isDirectory && it.canWrite }
+        val destination = original
+            ?: fallbackDestinationTreeUri?.let { loadRestoreFolder(it) }
+            ?: throw OriginalFolderGoneException()
+        val destinationUri = destination.uri
         var operation = FileOperation(
             type = FileOperationType.RESTORE,
             conflictPolicy = conflictPolicy,
@@ -211,12 +229,6 @@ class RecycleBinService(
         try {
             val recycled = DocNode.load(resolver, record.recycledUri)
                 ?: error("The recycled item no longer exists.")
-
-            val destination = DocNode.load(resolver, destinationUri)
-                ?: error("Unable to open the restore destination.")
-            require(destination.isDirectory && destination.canWrite) {
-                "The restore destination is not writable."
-            }
 
             val plan = resolveRestorePlan(destination, record.originalDisplayName, conflictPolicy)
             if (plan == null) {
@@ -611,3 +623,7 @@ class RecycleBinService(
         private val LEGACY_BIN_NAME = Regex("""fylz-trash( \(\d+\))?""")
     }
 }
+
+/** The folder an item was recycled from is gone or read-only, so it needs somewhere else to go. */
+class OriginalFolderGoneException :
+    IllegalStateException("The original folder is unavailable. Choose a restore destination.")

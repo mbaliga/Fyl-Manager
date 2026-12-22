@@ -446,6 +446,26 @@ class FylzFilesDocumentsProvider : DocumentsProvider() {
         fun treeUri(rootId: String, relativePath: String = ""): android.net.Uri =
             DocumentsContract.buildTreeDocumentUri(AUTHORITY, "$rootId:$relativePath")
 
+        /**
+         * The folder [uri] sits in, or null when the document id does not say (or [uri] is a root).
+         * Fylz's provider and Android's own storage provider both use `<root>:<path>` ids; other
+         * providers' ids are opaque.
+         */
+        fun parentDocumentUri(uri: android.net.Uri): android.net.Uri? {
+            val ownDocument = uri.authority == AUTHORITY
+            if (!ownDocument && uri.authority != SafStorageProvider.EXTERNAL_STORAGE_AUTHORITY) return null
+            val documentId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+            val path = documentId.substringAfter(':', "").trimEnd('/')
+            if (path.isEmpty()) return null
+            val rootId = documentId.substringBefore(':')
+            val parentPath = path.substringBeforeLast('/', "")
+            return if (ownDocument) {
+                documentUri(rootId, parentPath)
+            } else {
+                runCatching { DocumentsContract.buildDocumentUriUsingTree(uri, "$rootId:$parentPath") }.getOrNull()
+            }
+        }
+
         /** Builds the document URI for a path inside a tree served by this provider. */
         fun documentUri(rootId: String, relativePath: String = ""): android.net.Uri =
             DocumentsContract.buildDocumentUriUsingTree(

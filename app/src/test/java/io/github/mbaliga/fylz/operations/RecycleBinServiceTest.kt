@@ -77,6 +77,30 @@ class RecycleBinServiceTest {
     }
 
     @Test
+    fun `an item whose folder is gone waits for a new place and then restores there`() = runBlocking {
+        val folder = File(docsDir, "trip").apply { mkdirs() }
+        File(folder, "map.txt").writeText("north")
+        val elsewhere = File(rootDir, "elsewhere").apply { mkdirs() }
+        val recycleRoot = service.recycleRootFor(treeUriFor("docs"))
+        val uri = documentUri("docs/trip/map.txt")
+        assertEquals(documentUri("docs/trip"), FylzFilesDocumentsProvider.parentDocumentUri(uri))
+        val record = service.recycle(uri, FylzFilesDocumentsProvider.parentDocumentUri(uri), recycleRoot.uri)
+        assertTrue(folder.deleteRecursively())
+
+        assertThrows(OriginalFolderGoneException::class.java) { runBlocking { service.restore(record.itemId) } }
+        service.restore(record.itemId, treeUriFor("elsewhere"))
+
+        assertEquals("north", File(elsewhere, "map.txt").readText())
+    }
+
+    @Test
+    fun `the parent of a document stops at the root and is unknown for other providers`() {
+        assertEquals(documentUri(""), FylzFilesDocumentsProvider.parentDocumentUri(documentUri("docs")))
+        assertEquals(null, FylzFilesDocumentsProvider.parentDocumentUri(documentUri("")))
+        assertEquals(null, FylzFilesDocumentsProvider.parentDocumentUri(Uri.parse("content://other/tree/a/document/a%3Ab%2Fc")))
+    }
+
+    @Test
     fun `recycles a folder tree and restores it byte identical`() = runBlocking {
         buildTree(docsDir, listOf(TreeNode.DirNode("photos", photoTreeChildren())))
         val snapshot = tempFolder.newFolder("snapshot")

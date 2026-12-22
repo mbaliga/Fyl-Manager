@@ -136,8 +136,6 @@ import io.github.mbaliga.fylz.model.PreviewMode
 import io.github.mbaliga.fylz.model.ThemeMode
 import io.github.mbaliga.fylz.model.ViewMode
 import io.github.mbaliga.fylz.network.RemoteConnectionStore
-import io.github.mbaliga.fylz.network.WebDavConfig
-import io.github.mbaliga.fylz.network.WebDavService
 import io.github.mbaliga.fylz.FylzApplication
 import io.github.mbaliga.fylz.operations.ClipItem
 import io.github.mbaliga.fylz.operations.ClipboardMode
@@ -152,6 +150,7 @@ import io.github.mbaliga.fylz.operations.FileOperationService
 import io.github.mbaliga.fylz.operations.FileOperationType
 import io.github.mbaliga.fylz.operations.FileTools
 import io.github.mbaliga.fylz.operations.OperationProgress
+import io.github.mbaliga.fylz.operations.OriginalFolderGoneException
 import io.github.mbaliga.fylz.operations.RecycleBinService
 import io.github.mbaliga.fylz.operations.RunningOperation
 import io.github.mbaliga.fylz.operations.isStagingName
@@ -320,7 +319,9 @@ fun FylzV1App(
     onWidgetDestinationHandled: () -> Unit = {},
     overlays: @Composable () -> Unit = {},
 ) {
-    var themeMode by remember { mutableStateOf(ThemeMode.SYSTEM) }
+    val appContext = LocalContext.current.applicationContext
+    val prefs = remember { BrowserPrefs(appContext) }
+    var themeMode by remember { mutableStateOf(prefs.themeMode) }
     FylzTheme(
         themeMode = themeMode,
         accentPreset = AccentPreset.MOSS,
@@ -328,7 +329,7 @@ fun FylzV1App(
     ) {
         FylzV1Workspace(
             themeMode = themeMode,
-            onThemeModeChange = { themeMode = it },
+            onThemeModeChange = { themeMode = it; prefs.themeMode = it },
             recoveryRoom = recoveryRoom,
             widgetDestination = widgetDestination,
             onWidgetDestinationHandled = onWidgetDestinationHandled,
@@ -357,7 +358,6 @@ private fun FylzV1Workspace(
     val library = remember { LibraryStore(context.applicationContext) }
     val aiVault = remember { ApiKeyVault(context.applicationContext) }
     val aiClient = remember { AiClient(aiVault) }
-    val webDav = remember { WebDavService() }
     val pdfTools = remember { PdfToolService(context.applicationContext) }
     val remoteStore = remember { RemoteConnectionStore(context.applicationContext) }
     val searchEngine = remember { RecursiveSearchEngine(context.applicationContext) }
@@ -412,13 +412,14 @@ private fun FylzV1Workspace(
     var permanentDeleteRequest by remember { mutableStateOf<PermanentDeleteRequest?>(null) }
     var moreExpanded by remember { mutableStateOf(false) }
     var aiDialog by remember { mutableStateOf(false) }
-    var webDavDialog by remember { mutableStateOf(false) }
     var remoteDialog by remember { mutableStateOf(false) }
     var pdfDialog by remember { mutableStateOf(false) }
     var pendingPdfPages by remember { mutableStateOf<List<PdfPageRef>>(emptyList()) }
     var pendingPdfOcr by remember { mutableStateOf(false) }
     var pendingPdfMerge by remember { mutableStateOf(false) }
-    var duplicateResult by remember { mutableStateOf<String?>(null) }
+    var pendingRestoreId by remember { mutableStateOf<String?>(null) }
+    /** A finding to read, as its title and text. Nothing has been changed when one shows. */
+    var resultDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var sortSpec by remember { mutableStateOf(SortSpec.Default) }
     var searchRecursive by remember { mutableStateOf(false) }
     var searchProgress by remember { mutableStateOf<SearchProgress?>(null) }
@@ -632,6 +633,20 @@ private fun FylzV1Workspace(
                     }
                     .onFailure { toast(it.message ?: "Unable to open folder") }
             }
+        }
+    }
+
+    val restoreFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
+        val itemId = pendingRestoreId
+        pendingRestoreId = null
+        if (folder == null || itemId == null) return@rememberLauncherForActivityResult
+        repository.persistTreePermission(folder)
+        scope.launch {
+            runCatching {
+                operationRunner.run(FileOperationType.RESTORE, "Restoring") {
+                    recycleBin.restore(itemId, folder, ConflictPolicy.KEEP_BOTH)
+                }.await()
+            }.onSuccess { refresh() }.onFailure { toast(it.message ?: "Restore failed") }
         }
     }
 
@@ -1048,7 +1063,11 @@ private fun FylzV1Workspace(
                                 itemCount = selection.size,
                             ),
                         )
-                        recycleBin.recycle(entry.uri, tab.current.uri, recycleRoot.uri)
+                        // A search result is rarely in the folder on screen, so its own parent is recorded
+                        // where the document id tells; that is where Restore puts it back.
+                        val parent = FylzFilesDocumentsProvider.parentDocumentUri(entry.uri)
+                            ?: tab.current.uri.takeUnless { searchRecursive }
+                        recycleBin.recycle(entry.uri, parent, recycleRoot.uri)
                     }
                 }.await()
             }.onSuccess {
@@ -1269,9 +1288,21 @@ private fun FylzV1Workspace(
                         records = recycleRecords,
                         onRestore = { id ->
                             scope.launch {
-                                runCatching { recycleBin.restore(id, conflictPolicy = ConflictPolicy.KEEP_BOTH) }
+                                runCatching {
+                                    operationRunner.run(FileOperationType.RESTORE, "Restoring") {
+                                        recycleBin.restore(id, conflictPolicy = ConflictPolicy.KEEP_BOTH)
+                                    }.await()
+                                }
                                     .onSuccess { refresh() }
-                                    .onFailure { toast(it.message ?: "Restore failed") }
+                                    .onFailure { failure ->
+                                        if (failure is OriginalFolderGoneException) {
+                                            toast("Its folder is gone. Choose where to put it.")
+                                            pendingRestoreId = id
+                                            restoreFolderPicker.launch(null)
+                                        } else {
+                                            toast(failure.message ?: "Restore failed")
+                                        }
+                                    }
                             }
                         },
                         onDelete = { record ->
@@ -1320,7 +1351,6 @@ private fun FylzV1Workspace(
                         onAction = { action ->
                             when (action) {
                                 ToolsAction.REMOTES -> remoteDialog = true
-                                ToolsAction.WEBDAV -> webDavDialog = true
                                 ToolsAction.TOOLS -> runCatching {
                                     context.startActivity(Intent(context, PostV1ToolsActivity::class.java))
                                 }.onFailure { toast("Tools are unavailable on this build") }
@@ -1474,11 +1504,12 @@ private fun FylzV1Workspace(
                                             loading = true
                                             runCatching { fileTools.findDuplicates(entries.filterNot { it.isDirectory }.map { it.uri }) }
                                                 .onSuccess { groups ->
-                                                    duplicateResult = if (groups.isEmpty()) {
+                                                    val names = entries.associate { it.uri to it.name }
+                                                    resultDialog = "Duplicate files" to if (groups.isEmpty()) {
                                                         "No duplicate files found in this folder."
                                                     } else {
                                                         groups.joinToString("\n\n") { group ->
-                                                            "${group.items.size} files · ${formatBytes(group.sizeBytes)}\n${group.items.joinToString("\n")}" 
+                                                            "${group.items.size} files · ${formatBytes(group.sizeBytes)}\n${group.items.joinToString("\n") { names[it] ?: it.toString() }}"
                                                         }
                                                     }
                                                 }
@@ -1856,12 +1887,12 @@ private fun FylzV1Workspace(
         )
     }
 
-    duplicateResult?.let { result ->
+    resultDialog?.let { (title, text) ->
         AlertDialog(
-            onDismissRequest = { duplicateResult = null },
-            title = { Text("Duplicate files") },
-            text = { Text(result) },
-            confirmButton = { TextButton(onClick = { duplicateResult = null }) { Text("Done") } },
+            onDismissRequest = { resultDialog = null },
+            title = { Text(title) },
+            text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { resultDialog = null }) { Text("Done") } },
         )
     }
 
@@ -1912,7 +1943,7 @@ private fun FylzV1Workspace(
                             userApprovedTransmission = approved,
                         )
                     }.onSuccess { proposal ->
-                        duplicateResult = buildString {
+                        resultDialog = "AI organization proposal" to buildString {
                             append(proposal.summary)
                             proposal.suggestedFolder?.let { append("\n\nFolder: ").append(it) }
                             proposal.suggestedName?.let { append("\nName: ").append(it) }
@@ -1920,6 +1951,8 @@ private fun FylzV1Workspace(
                             append("\n\nNo changes were applied.")
                         }
                     }.onFailure { toast(it.message ?: "AI proposal failed") }
+                    // The dialog asks for the key each time, so there is no reason to keep it.
+                    aiVault.remove("custom")
                 }
             },
         )
@@ -1954,28 +1987,6 @@ private fun FylzV1Workspace(
             store = remoteStore,
             onDismiss = { remoteDialog = false },
             onMessage = ::toast,
-        )
-    }
-
-    if (webDavDialog) {
-        WebDavDialog(
-            onDismiss = { webDavDialog = false },
-            onConnect = { baseUrl, username, password, path ->
-                webDavDialog = false
-                scope.launch {
-                    runCatching {
-                        webDav.list(
-                            WebDavConfig("webdav", "WebDAV", baseUrl, username),
-                            path,
-                            password.toCharArray(),
-                        )
-                    }.onSuccess { remote ->
-                        duplicateResult = if (remote.isEmpty()) "Remote folder is empty." else remote.joinToString("\n") {
-                            (if (it.directory) "📁 " else "") + it.name
-                        }
-                    }.onFailure { toast(it.message ?: "WebDAV connection failed") }
-                }
-            },
         )
     }
 }
@@ -2625,7 +2636,11 @@ private fun AiDialog(entry: FileEntry?, onDismiss: () -> Unit, onRun: (String, S
         title = { Text("AI organization proposal") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Only ${entry?.name.orEmpty()} and bounded preview text will be sent. Fylz will not apply changes automatically.")
+                Text(
+                    "Sends the name and type of ${entry?.name.orEmpty()}, and up to 24,000 characters of its text if it is a " +
+                        "text file, to the endpoint below. Nothing else is sent, no change is made to your files, and the key is " +
+                        "not kept.",
+                )
                 OutlinedTextField(endpoint, { endpoint = it }, label = { Text("OpenAI-compatible endpoint") })
                 OutlinedTextField(model, { model = it }, label = { Text("Model") })
                 PasswordField(key, { key = it }, label = "API key")
@@ -2638,32 +2653,6 @@ private fun AiDialog(entry: FileEntry?, onDismiss: () -> Unit, onRun: (String, S
         confirmButton = {
             Button(onClick = { onRun(endpoint, model, key, approved) }, enabled = approved && model.isNotBlank() && key.isNotBlank()) {
                 Text("Get proposal")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun WebDavDialog(onDismiss: () -> Unit, onConnect: (String, String, String, String) -> Unit) {
-    var url by remember { mutableStateOf("https://") }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var path by remember { mutableStateOf("/") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("WebDAV") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(url, { url = it }, label = { Text("HTTPS server URL") })
-                OutlinedTextField(username, { username = it }, label = { Text("Username") })
-                PasswordField(password, { password = it }, label = "Password")
-                OutlinedTextField(path, { path = it }, label = { Text("Path") })
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onConnect(url, username, password, path) }, enabled = url.startsWith("https://") && username.isNotBlank()) {
-                Text("List folder")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -2815,7 +2804,7 @@ private fun PeekCards(count: Int, focusedIndex: Int, openness: () -> Float) {
 }
 
 /** What a row in the tools room does. */
-private enum class ToolsAction { REMOTES, WEBDAV, TOOLS, INDEX }
+private enum class ToolsAction { REMOTES, TOOLS, INDEX }
 
 /**
  * Settings: the app's own tools and appearance, shown in the pane when Settings is the focused
@@ -2851,7 +2840,6 @@ private fun SettingsPane(
         Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 12.dp))
         RoomHeading("Locations")
         ToolsRow(stringResource(R.string.remotes_title)) { onAction(ToolsAction.REMOTES) }
-        ToolsRow("Quick WebDAV listing") { onAction(ToolsAction.WEBDAV) }
 
         Spacer(Modifier.size(16.dp))
         RoomHeading("Tools")
@@ -2862,7 +2850,7 @@ private fun SettingsPane(
         RoomHeading("Files")
         SettingSwitch(
             title = "Tap to preview",
-            detail = "Tapping a file opens its quick preview instead of the file. A long press then previews and selects it.",
+            detail = "Tapping a file opens its quick preview instead of the file. A long press shows the preview either way.",
             checked = tapToPreview,
             onCheckedChange = onTapToPreviewChange,
         )
