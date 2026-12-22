@@ -89,6 +89,10 @@ private:
     }
     static QPoint centre(QQuickItem *item)
     {
+        if (item == nullptr) {
+            QTest::qFail("nothing there to press", __FILE__, __LINE__);
+            return {};
+        }
         return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
     }
     void click(QQuickItem *item, Qt::KeyboardModifiers modifiers = Qt::NoModifier,
@@ -118,6 +122,23 @@ private:
         QTest::qWait(80); // the rows take their places with the next frame
     }
 
+    static QString trash()
+    {
+#ifdef Q_OS_WIN
+        return QStringLiteral("Recycle Bin");
+#else
+        return QStringLiteral("Trash");
+#endif
+    }
+    static QString inTheTrash()
+    {
+#ifdef Q_OS_WIN
+        return QStringLiteral("the Recycle Bin");
+#else
+        return QStringLiteral("the trash");
+#endif
+    }
+
     // Kept only when asked for: FYLZ_SHOTS names the folder.
     void shot(const QString &name)
     {
@@ -134,9 +155,8 @@ private slots:
     void initTestCase()
     {
         const QString home = QFileInfo(m_home.path()).canonicalFilePath();
-#ifdef Q_OS_WIN
-        qputenv("USERPROFILE", QDir::toNativeSeparators(home).toLocal8Bit());
-#else
+        qputenv("FYLZ_HOME", home.toUtf8());
+#ifndef Q_OS_WIN
         qputenv("HOME", home.toLocal8Bit());
         qputenv("XDG_DATA_HOME", (home + "/.local/share").toLocal8Bit());
         qputenv("XDG_CONFIG_HOME", (home + "/.config").toLocal8Bit());
@@ -182,7 +202,7 @@ private slots:
     void homeIsListed()
     {
         QTRY_VERIFY(withText(QStringLiteral("Reading list.txt")));
-        QVERIFY(withText(QStringLiteral("Trash")));
+        QVERIFY(withText(trash()));
         QCOMPARE(rows().get(0).value(QStringLiteral("folder")).toBool(), true);
         shot(QStringLiteral("home"));
     }
@@ -255,14 +275,22 @@ private slots:
 
     void theTrashTakesAndGivesBack()
     {
-        if (!m_shell->app().hasTrashView())
-            QSKIP("the system shows its own trash here");
         write(at(QStringLiteral("Work/old.txt")), "old");
         go(at(QStringLiteral("Work")));
         QTRY_VERIFY(withText(QStringLiteral("old.txt")));
         click(withText(QStringLiteral("old.txt")));
         QTest::keyClick(m_window, Qt::Key_Delete);
         QTRY_VERIFY(!QFileInfo::exists(at(QStringLiteral("Work/old.txt"))));
+        if (!m_shell->app().hasTrashView()) {
+            // The system shows its own. That it is there and not gone is for the system to say.
+            QTRY_VERIFY(withText(QStringLiteral("Moved to %1").arg(inTheTrash())));
+            QFile beside(at(QStringLiteral("Work/other.txt")));
+            QVERIFY(beside.open(QIODevice::WriteOnly) && beside.write("other") == 5);
+            beside.close();
+            QVERIFY(beside.moveToTrash());
+            QVERIFY(QFileInfo::exists(beside.fileName())); // now a path in the trash
+            return;
+        }
         QTRY_VERIFY(withText(QStringLiteral("Undo")));
         shot(QStringLiteral("undo"));
         click(withText(QStringLiteral("Undo")));
@@ -271,7 +299,7 @@ private slots:
         rows().selectPaths({ at(QStringLiteral("Work/old.txt")) });
         QTest::keyClick(m_window, Qt::Key_Delete);
         QTRY_VERIFY(!QFileInfo::exists(at(QStringLiteral("Work/old.txt"))));
-        click(withText(QStringLiteral("Trash")));
+        click(withText(trash()));
         QTRY_COMPARE(rows().count(), 1);
         QTRY_VERIFY(withText(QStringLiteral("old.txt")));
         click(withText(QStringLiteral("old.txt")));
@@ -364,7 +392,7 @@ private slots:
     void detailsAndMenus()
     {
         click(withText(QStringLiteral("Lake at dusk.png")), Qt::NoModifier, Qt::RightButton);
-        QTRY_VERIFY(withText(QStringLiteral("Move to the trash")));
+        QTRY_VERIFY(withText(QStringLiteral("Move to %1").arg(inTheTrash())));
         shot(QStringLiteral("menu"));
         click(withText(QStringLiteral("Details")));
         QTRY_VERIFY(withText(QStringLiteral("PNG image")));

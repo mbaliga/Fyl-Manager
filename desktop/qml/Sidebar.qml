@@ -31,7 +31,7 @@ Rectangle {
         boundsBehavior: Flickable.StopAtBounds
         model: {
             var list = fylz.places.slice()
-            list.push({ name: qsTr("Trash"), path: "", icon: "trash" })
+            list.push({ name: fylz.platform === "windows" ? qsTr("Recycle Bin") : qsTr("Trash"), path: "", icon: "trash" })
             return list
         }
         delegate: Item {

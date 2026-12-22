@@ -24,7 +24,7 @@ Item {
             request = what
             title = names.length === 1 ? qsTr("%1 is there already").arg(names[0])
                                        : qsTr("%1 names are taken").arg(names.length)
-            detail = qsTr("Replacing moves the old one to the trash.")
+            detail = qsTr("Replacing moves the old one to %1.").arg(win.theTrash)
             open()
         }
         function answer(how) {
@@ -216,8 +216,8 @@ Item {
         property var paths: []
         function ask(what, why) {
             paths = what
-            title = what.length === 1 ? qsTr("%1 can't go to the trash").arg(fylz.nameOf(what[0]))
-                                      : qsTr("%1 items can't go to the trash").arg(what.length)
+            title = what.length === 1 ? qsTr("%2 can't go to %1").arg(win.theTrash).arg(fylz.nameOf(what[0]))
+                                      : qsTr("%2 items can't go to %1").arg(win.theTrash).arg(what.length)
             detail = why + "\n" + qsTr("You can delete it for good instead. That can't be undone.")
             open()
         }

@@ -33,6 +33,8 @@ Window {
     property var carried: ({ paths: [], cut: false })
     property var passwords: ({}) // of archives opened in this session, never stored
 
+    readonly property string theTrash: fylz.platform === "windows" ? qsTr("the Recycle Bin") : qsTr("the trash")
+
     readonly property string placeName: {
         switch (place.kind) {
         case "trash": return qsTr("Trash")
@@ -393,7 +395,7 @@ Window {
     function working(op, mode) {
         switch (op) {
         case "transfer": return mode === "move" ? qsTr("Moving") : qsTr("Copying")
-        case "trash": return qsTr("Moving to the trash")
+        case "trash": return qsTr("Moving to %1").arg(theTrash)
         case "restore": return qsTr("Putting back")
         case "extract": return qsTr("Unpacking")
         case "compress": return qsTr("Packing")
@@ -480,7 +482,7 @@ Window {
                 toast.say(qsTr("Nothing to do: everything was there already."))
             break
         case "trash":
-            var said = count(request.paths.length, qsTr("Moved to the trash"), qsTr("%1 items moved to the trash"))
+            var said = count(request.paths.length, qsTr("Moved to %1").arg(theTrash), qsTr("%2 items moved to %1").arg(theTrash))
             if (landed.length > 0 && fylz.hasTrashView)
                 toast.offer(said, qsTr("Undo"), function() { win.restore(landed) })
             else
@@ -630,7 +632,7 @@ Window {
                     { glyph: "move", label: qsTr("Move"), when: plain, action: function() { win.carry(true) } },
                     { glyph: "rename", label: qsTr("Rename"), when: plain && single, action: win.renameSelected },
                     { glyph: "pack", label: qsTr("Pack"), when: plain && !single, action: win.packSelected },
-                    { glyph: "trash", label: win.place.kind === "trash" ? qsTr("Delete for good") : qsTr("Move to the trash"), when: !win.inArchive, action: win.trashSelected },
+                    { glyph: "trash", label: win.place.kind === "trash" ? qsTr("Delete for good") : qsTr("Move to %1").arg(win.theTrash), when: !win.inArchive, action: win.trashSelected },
                     { glyph: "more", label: qsTr("More"), when: plain, action: function() {
                         var at = selection.mapToItem(win.contentItem, selection.width, 0)
                         win.itemMenu(at.x, at.y)
@@ -768,7 +770,7 @@ Window {
             { text: qsTr("Pack\u2026"), glyph: "pack", action: packSelected },
             { text: qsTr("Details"), glyph: "info", action: describeSelected },
             null,
-            { text: qsTr("Move to the trash"), glyph: "trash", hint: "Del", danger: true, action: trashSelected }
+            { text: qsTr("Move to %1").arg(win.theTrash), glyph: "trash", hint: "Del", danger: true, action: trashSelected }
         ])
     }
 

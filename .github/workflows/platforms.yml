@@ -25,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: platforms-${{ github.ref }}-b
+  group: platforms-${{ github.ref }}-c
   cancel-in-progress: true
 
 env:
@@ -193,7 +193,7 @@ jobs:
       - name: Drive the window
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
-        env: { QT_QPA_PLATFORM: offscreen, QT_QUICK_BACKEND: software, QT_QPA_FONTDIR: 'C:\Windows\Fonts', FYLZ_SHOTS: shots }
+        env: { QT_QPA_PLATFORM: offscreen, QT_QUICK_BACKEND: software, QT_FORCE_STDERR_LOGGING: 1, QT_QPA_FONTDIR: 'C:\Windows\Fonts', FYLZ_SHOTS: shots }
         run: build/Release/fylz_window_test.exe
       - name: Pictures of the window, for review
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}

@@ -108,7 +108,9 @@ QString App::platform() const
 
 QString App::home() const
 {
-    return clean(QDir::homePath());
+    // The window test's own: Windows asks the account, not the environment, where home is.
+    static const QString given = qEnvironmentVariable("FYLZ_HOME");
+    return clean(given.isEmpty() ? QDir::homePath() : given);
 }
 
 bool App::hasTrashView() const
@@ -170,7 +172,7 @@ void App::updatePlaces()
                                     { QStringLiteral("path"), clean(path) },
                                     { QStringLiteral("icon"), icon } });
     };
-    add(tr("Home"), QDir::homePath(), QStringLiteral("home"));
+    add(tr("Home"), home(), QStringLiteral("home"));
     const struct
     {
         QStandardPaths::StandardLocation location;
