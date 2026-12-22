@@ -321,6 +321,7 @@ private fun FylzV1Workspace(
     val tabs = remember { mutableStateListOf<FolderTab>() }
     var activeTabId by remember { mutableStateOf<String?>(null) }
     var entries by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
+    var legacyBinNames by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedUris by remember { mutableStateOf<Set<Uri>>(emptySet()) }
     var focusedEntry by remember { mutableStateOf<FileEntry?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
@@ -724,10 +725,22 @@ private fun FylzV1Workspace(
             }
     }
 
+    // Older recycle bins (made before Fylz kept a leading dot in a folder name) for the active tree, if any -- excluded from
+    // browsing and search exactly like .fylz-trash, until tidied with the action in the recycle
+    // bin pane. Nothing about them happens automatically.
+    LaunchedEffect(activeTab?.treeUri, refreshKey) {
+        val tab = activeTab
+        legacyBinNames = if (tab == null) {
+            emptySet()
+        } else {
+            runCatching { recycleBin.legacyRecycleFolderNames(tab.treeUri) }.getOrDefault(emptySet())
+        }
+    }
+
     // Recursive search. Cancelled and restarted whenever the query, scope or folder changes --
     // LaunchedEffect's own cancellation is what makes an in-flight walk stop, and the engine
     // checks for it at every folder and every entry.
-    LaunchedEffect(query, searchRecursive, activeTab?.current?.uri, refreshKey) {
+    LaunchedEffect(query, searchRecursive, activeTab?.current?.uri, refreshKey, legacyBinNames) {
         val tab = activeTab
         if (!searchRecursive || query.isBlank() || tab == null) {
             searchProgress = null
@@ -745,11 +758,12 @@ private fun FylzV1Workspace(
                 // A collection is the whole of one kind on the device, so it gets a far deeper
                 // cap than a typed search, which is a list of matches to skim.
                 maxResults = if (collection != null) COLLECTION_MAX_RESULTS else RecursiveSearchEngine.DEFAULT_MAX_RESULTS,
+                excludedDirectoryNames = legacyBinNames,
             )
             .collectLatest { searchProgress = it }
     }
 
-    LaunchedEffect(activeTab?.current?.uri, refreshKey) {
+    LaunchedEffect(activeTab?.current?.uri, refreshKey, legacyBinNames) {
         clearSelection()
         focusedEntry = null
         previewText = null
@@ -759,7 +773,7 @@ private fun FylzV1Workspace(
         }
         loading = true
         runCatching { repository.listChildren(activeTab.treeUri, activeTab.current.uri) }
-            .onSuccess { entries = it.filterNot { item -> item.name == ".fylz-trash" } }
+            .onSuccess { entries = it.filterNot { item -> item.name == ".fylz-trash" || item.name in legacyBinNames } }
             .onFailure { toast(it.message ?: "Unable to read folder") }
         loading = false
     }
@@ -1102,6 +1116,20 @@ private fun FylzV1Workspace(
             PaneScaffold(onMenu = { shell.open(RoomEdge.LEFT) }) {
                 when (shownPane) {
                     PlaceKind.RECYCLE_BIN -> RecycleBinPane(
+                        legacyBinCount = legacyBinNames.size,
+                        onTidyLegacyBins = {
+                            val tab = activeTab
+                            if (tab != null) scope.launch {
+                                runCatching {
+                                    recycleBin.legacyRecycleFolders(tab.treeUri).forEach { legacy ->
+                                        recycleBin.tidyLegacyRecycleFolder(tab.treeUri, legacy)
+                                    }
+                                }
+                                    .onSuccess { toast("Older recycle folders tidied"); refresh() }
+                                    .onFailure { toast(it.message ?: "Unable to tidy the older recycle folders") }
+                                recycleVersion += 1
+                            }
+                        },
                         records = remember(recycleVersion, refreshKey) { recycleBin.records() },
                         onRestore = { id ->
                             scope.launch {
@@ -2536,9 +2564,20 @@ private fun RecycleBinPane(
     records: List<io.github.mbaliga.fylz.operations.RecycleRecord>,
     onRestore: (String) -> Unit,
     onDelete: (String) -> Unit,
+    legacyBinCount: Int,
+    onTidyLegacyBins: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
         Text("Recycle bin", style = MaterialTheme.typography.headlineMedium)
+        if (legacyBinCount > 0) {
+            Text(
+                "This storage has $legacyBinCount recycle folder${if (legacyBinCount == 1) "" else "s"} from an older " +
+                    "version of Fylz. Their items are listed below and are safe where they are.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = onTidyLegacyBins) { Text("Move them into the recycle bin") }
+        }
         Text(
             if (records.isEmpty()) "Nothing here. Items are never removed automatically."
             else "${records.size} item${if (records.size == 1) "" else "s"}. Nothing is removed automatically.",
