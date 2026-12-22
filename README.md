@@ -2,7 +2,7 @@
 
 Fylz is an open-source, local-first Android file workspace for phones, tablets, foldables and desktop-style Android environments.
 
-> Status: **1.0.0-alpha01 / pre-release**. Code-level v1 scope is implemented and automated debug/release validation is required on every pull request. Stable release remains blocked on recorded real-device/provider, accessibility and signed-upgrade acceptance.
+> Status: **1.0.0-beta01 / pre-release**. Code-level v1 scope is implemented and automated debug/release validation is required on every pull request. Stable release remains blocked on recorded real-device/provider, accessibility and signed-upgrade acceptance.
 
 ## Implemented
 
@@ -58,7 +58,7 @@ Fylz is an open-source, local-first Android file workspace for phones, tablets, 
 
 ### Archives
 
-- Standard and AES-256 password-protected ZIP creation.
+- Standard and AES-256 password-protected ZIP creation from files and folders.
 - Archive inspection before extraction.
 - Limits for archive input, entries, paths, depth, per-file size, total expansion and compression ratio.
 - Temporary and destination storage preflight when the device/provider reports capacity.
@@ -68,9 +68,10 @@ Fylz is an open-source, local-first Android file workspace for phones, tablets, 
 
 ### Additional foundations
 
-- Scan-to-PDF.
-- Duplicate detection, batch rename and saved-library metadata.
-- Optional WebDAV, local-model and BYOK adapter foundations kept separate from deterministic file operations.
+- Scan to PDF, PDF page extraction, rotation, merging and on-device text recognition.
+- Duplicate detection and saved-library metadata.
+- SFTP, SMB, WebDAV and S3-compatible locations.
+- An optional AI naming proposal with your own key, approved each time and never applied automatically.
 
 ## Required before stable v1
 
@@ -106,7 +107,7 @@ gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 gradle --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
 ```
 
-GitHub Actions uploads the debug APK after the Android CI workflow and an unsigned release candidate plus dependency graph after Release readiness. Unsigned artifacts are validation outputs, not production releases.
+GitHub Actions uploads the debug APK after the Android CI workflow, and an unsigned release candidate plus dependency graph after Release readiness. Unsigned artifacts are validation outputs, not production releases.
 
 ## Documentation
 
@@ -114,7 +115,9 @@ GitHub Actions uploads the debug APK after the Android CI workflow and an unsign
 - [Product research and feature gaps](docs/PRODUCT_RESEARCH.md)
 - [Architecture and security boundaries](docs/ARCHITECTURE.md)
 - [Delivery roadmap](docs/ROADMAP.md)
+- [Release candidate device checks](docs/DEVICE_CHECKS.md)
 - [Device and provider acceptance](docs/DEVICE_ACCEPTANCE.md)
+- [Play Console answers](docs/store/play-console.md) and the [privacy policy](app/src/main/res/raw/privacy_policy.md)
 - [Home-screen widgets](docs/widgets.md)
 - [Release and signing procedure](docs/RELEASE.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)

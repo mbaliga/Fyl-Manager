@@ -1,0 +1,41 @@
+Fylz shows everything on your storage from the first screen: internal storage, SD cards, the standard folders, and the newest photos, videos, documents and apps. No account, no ads, no setup.
+
+FIND YOUR WAY
+• One list of places: storage, Downloads, Pictures, large files, the recycle bin and settings.
+• Search one folder or everything below it.
+• List and icon views from small to large. Each folder can remember its own view and order.
+• Several folders open at once, with layouts for phones, tablets, foldables and desktop windows.
+• Light and dark themes that follow your wallpaper colours.
+
+MOVE THINGS SAFELY
+• Copy, cut, paste, move, rename and batch rename, for files and whole folders.
+• A name that is already taken never overwrites anything: both files are kept.
+• A recycle bin that never empties itself. Deleting for good always asks first.
+• Every operation is recorded. If a copy is interrupted, you can see where it stopped and try again.
+
+LOOK INSIDE
+• Press and hold for a quick preview of files and folders.
+• Images, video, audio, PDF, SVG, fonts, text, source code and Markdown.
+• Readable details for hundreds of other formats.
+• A text editor that can keep earlier versions of your files.
+
+BACKUPS AND ARCHIVES
+• Back up a folder to a card, a USB drive or any folder you can pick, by hand or on a schedule. Every file is verified, and restores go into a new folder.
+• Create ZIP files, with a password if you like, and extract them.
+
+DOCUMENTS
+• Scan paper to PDF, and extract, rotate or merge pages. Text recognition runs on the device.
+
+NETWORK LOCATIONS
+• SFTP, SMB, WebDAV and S3-compatible storage: browse, download, upload, create folders and delete. Passwords are stored encrypted on your device.
+• Cloud apps and USB drives through Android's own folder access.
+
+ON YOUR HOME SCREEN
+• Six widgets for free space, backups, recovery, running operations, quick folders and the index. They show counts and sizes, never file names.
+
+PRIVATE BY DESIGN
+• No accounts, no analytics, no tracking.
+• Your files and their names stay on your device unless you send them to a server, an app or a service you chose.
+• An optional AI helper can suggest a name and a folder for one file, with your own key and your approval each time. It never changes a file.
+
+Fylz asks for All files access because managing all your files is what it does. If you decline, it still works with the folders you choose.

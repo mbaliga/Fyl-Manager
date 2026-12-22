@@ -1,0 +1,6 @@
+First beta.
+• Browse, search and preview everything on your storage.
+• Copy, move, rename and recycle files and whole folders.
+• Backups you can restore, ZIP files with passwords, and PDF tools.
+• SFTP, SMB, WebDAV and S3 locations.
+• Six home-screen widgets.

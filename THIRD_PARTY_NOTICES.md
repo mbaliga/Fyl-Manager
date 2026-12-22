@@ -16,6 +16,8 @@ The resolved release graph contains the following open-source families distribut
 - Coil
 - OkHttp and Okio
 - zip4j
+- Apache Commons Compress
+- sshj and smbj, with mbassador (MIT)
 - JSpecify annotations
 - `javax.inject`
 - Guava `listenablefuture`
@@ -26,7 +28,7 @@ Copyright notices and licence texts must be preserved according to each project'
 
 ## Google-distributed SDKs and services
 
-The resolved graph also contains Google-distributed components pulled by the document scanner integration, including:
+The resolved graph also contains Google-distributed components pulled by the document scanner and text recognition, including:
 
 - Google Play services base, basement and tasks
 - Google Play services ML Kit Document Scanner

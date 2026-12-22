@@ -30,7 +30,7 @@ Use a unique Fylz upload key and protect it through the maintainer's secret-mana
 
 ## Signed candidate
 
-A maintainer should sign the validated release output with Android's supported signing tooling or through the intended app-store pipeline. Verify the signed artifact with:
+Run the GitHub Actions workflow **Signed release (APK + AAB)** on the release commit. It builds the APK and the Play bundle and signs both with the upload key held in the repository's Actions secrets (`FYLZ_UPLOAD_KEYSTORE_B64`, `FYLZ_UPLOAD_KEYSTORE_PASSWORD`, `FYLZ_UPLOAD_KEY_ALIAS`, `FYLZ_UPLOAD_KEY_PASSWORD`). The bundle goes to Play; [the Play Console answers](store/play-console.md) say what to enter there. Verify the signed APK with:
 
 ```bash
 apksigner verify --verbose --print-certs app-release.apk
@@ -70,7 +70,7 @@ The upgrade must not:
 
 Before tagging:
 
-1. Update `versionCode` and `versionName`.
+1. Update `versionCode` and `versionName`, and add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
 2. Update `CHANGELOG.md` with implemented behavior, migrations, security changes and known limitations.
 3. Update `THIRD_PARTY_NOTICES.md` after reviewing the generated dependency graph.
 4. Confirm `README.md`, `SECURITY.md`, architecture and roadmap status are current.

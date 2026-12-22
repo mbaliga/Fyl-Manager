@@ -2,7 +2,45 @@
 
 All notable user-visible and security-relevant changes to Fylz are recorded here.
 
-## Unreleased — v1 alpha
+## 1.0.0-beta01
+
+### Fixed
+
+- Copying, moving and recycling **folders** works. Every attempt used to fail.
+- **Batch rename** works. Every rename used to fail.
+- **Restoring a backup** works. Every restore used to stop with an error.
+- Paste goes into the folder on screen, not to the top of the storage.
+- Saving a text file larger than the part shown can no longer cut it short, and unsaved text is no longer lost silently.
+- SFTP connects: host key fingerprints use the standard OpenSSH form, with a button to read them from the server.
+- Restoring a recycled item whose folder is gone asks for another folder. An item recycled from search results goes back to its own folder.
+- Folders can be added to a ZIP file.
+- Copies, moves, extractions and PDF jobs keep running when you leave the screen, and can be cancelled. Unfinished copies are cleaned up at the next start.
+- Opening Fylz no longer cancels a backup that is running.
+- The theme you choose is kept.
+- Screens opened from Settings no longer draw under the status bar, and index results open.
+
+### Added
+
+- Upload, new folder and delete in network locations.
+- Six home-screen widgets, and a new launcher icon with light, dark and themed versions.
+- Back goes up a folder, long press previews files and folders, and search is a floating button.
+- A confirmation before every permanent delete, and Empty recycle bin.
+- Settings, About: the version and the privacy policy.
+
+### Privacy and security
+
+- Text recognition no longer reports its usage to Google.
+- None of Fylz's data goes into Android's cloud backup.
+- Passwords and keys are hidden while you type them. The AI proposal no longer stores the key.
+- The tool screens can no longer be opened by other apps.
+
+### Known limitations
+
+- Checked by automated tests and builds only. See [docs/DEVICE_CHECKS.md](docs/DEVICE_CHECKS.md) for what to try on a phone.
+- SMB traffic is signed, but encrypted only if the server asks for it. Use it on networks you trust.
+- A password can be set for a ZIP of files picked in Archive tools, not for one made from a selected folder.
+
+## Earlier alpha work
 
 ### Workspace
 

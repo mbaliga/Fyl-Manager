@@ -1,26 +1,27 @@
 # Fylz delivery roadmap
 
-Fylz is currently at **1.0.0-alpha01**. The code-level v1 scope is implemented; the remaining stable-v1 gates are recorded device/provider, accessibility and signed-upgrade acceptance rather than another feature-count milestone.
+Fylz is currently at **1.0.0-beta01**. The code-level v1 scope is implemented; the remaining stable-v1 gates are recorded device/provider, accessibility and signed-upgrade acceptance rather than another feature-count milestone.
 
 Reliability, data safety and provider behavior remain more important than parity with every desktop file manager.
 
 ## Status legend
 
-- **Implemented** — present in the current v1 alpha and covered by automated validation where feasible.
+- **Implemented** — present in the current v1 beta and covered by automated validation where feasible.
 - **Acceptance gate** — implemented but requires real Android devices, providers, accessibility tooling or maintainer-controlled signing material.
 - **Post-v1** — intentionally outside the stable-v1 release gate.
 - **Research gate** — requires performance, licensing, security or platform validation before commitment.
 
-## V1 alpha — implemented
+## V1 beta — implemented
 
 ### Workspace
 
-- SAF folder selection and persisted user grants.
+- All files access with every volume and standard folder on the first screen, and folder grants for cloud, USB and third-party providers or when access is declined.
 - Multiple roots and tabs, breadcrumbs, parent navigation, refresh and in-folder filtering.
-- List, grid and details views.
+- List and icon views from small to large, remembered per folder.
 - Adaptive phone, landscape, tablet/foldable and desktop-style window layouts.
 - Docked and floating previews.
-- Files and Recovery root destinations.
+- One places list for storage, standard folders, large files, the recycle bin, recovery and settings.
+- Six home-screen widgets.
 - Light, dark, system and optional dynamic-colour themes.
 
 ### File operations and recovery
@@ -29,7 +30,7 @@ Reliability, data safety and provider behavior remain more important than parity
 - Create files and folders.
 - Rename, duplicate, copy and move.
 - Recycle, restore and explicit permanent deletion.
-- Keep-both, skip and guarded replacement conflict policies.
+- Keep-both naming everywhere in the app; nothing is overwritten.
 - Durable operation journal with progress, cancellation and process-death recovery states.
 - Conservative retries that exclude already completed items.
 - Cleanup-only **Finish move** recovery when destination copy succeeded but source deletion failed.
@@ -68,7 +69,7 @@ Reliability, data safety and provider behavior remain more important than parity
 
 ### Archives
 
-- Standard ZIP creation.
+- Standard ZIP creation from files and folders.
 - AES-256 password-protected ZIP creation with confirmation and short-lived password handling.
 - Archive inspection before extraction.
 - Input-size, entry-count, path, depth, per-file, total expansion and compression-ratio limits.
@@ -81,9 +82,12 @@ Reliability, data safety and provider behavior remain more important than parity
 
 - Scan-to-PDF through the platform scanner integration and SAF export.
 - Duplicate detection.
-- Batch rename planning/execution foundations.
+- Batch rename with a live preview.
+- PDF page extraction, rotation, merging and on-device text recognition.
+- Local index with user-chosen folders, pause, rebuild, delete and saved collections.
 - Favourites, tags and saved-library metadata.
-- Optional WebDAV, local-model and BYOK adapter foundations isolated from deterministic file operations.
+- SFTP, SMB, WebDAV and S3-compatible locations: browse, download, upload, new folder and delete.
+- Optional AI proposal with the user's own key, approved each time and never applied automatically.
 
 ### Release engineering
 
@@ -91,7 +95,7 @@ Reliability, data safety and provider behavior remain more important than parity
 - Release readiness: unit tests, release lint, R8/resource-shrunk release assembly and dependency graph.
 - Direct dependency/licence inventory.
 - Changelog, release/signing procedure and device/provider acceptance matrix.
-- Exclusion of file-history and backup metadata from Android cloud backup/device transfer.
+- No app data in Android cloud backup; file history and backup metadata also stay out of device transfer.
 
 ## Stable v1 acceptance gates
 
@@ -101,7 +105,7 @@ Stable v1 is blocked until the following evidence is completed and linked from t
 
 Execute [`DEVICE_ACCEPTANCE.md`](DEVICE_ACCEPTANCE.md) across:
 
-- representative Android versions from API 26 through the release target;
+- representative Android versions from API 31 through the release target;
 - local storage;
 - SD and USB storage where supported;
 - at least one cloud DocumentsProvider;
@@ -147,19 +151,15 @@ A failure involving data loss, unsafe overwrite/delete, provider-boundary bypass
 
 ### Document and media utilities
 
-- PDF page thumbnails and navigation.
-- PDF merge, split, rotate, reorder and metadata editing after choosing a safe licence-compatible stack.
-- Optional OCR/searchable PDF with explicit local/remote disclosure.
+- PDF page thumbnails, visual reordering and metadata editing.
 - Richer media/font/office-document preview plug-ins.
 - Gallery view and deeper metadata inspection.
 
 ### Organization and indexing
 
-- Export/import for tags and workspace metadata.
-- Smart collections and rule predicates.
+- Richer smart-collection rules than the file extension.
 - Expanded batch-rename templates and dry-run review.
 - Duplicate cleanup workflow with cautious deletion.
-- Background local index with explicit scope, pause, rebuild and delete controls.
 
 ### Optional local models
 
@@ -178,17 +178,15 @@ A failure involving data loss, unsafe overwrite/delete, provider-boundary bypass
 
 ### Provider and desktop expansion
 
-- Dedicated SMB, SFTP, WebDAV and object-storage modules after security/maintenance review.
 - Better cloud offline/cache status.
 - Optional dual-pane transfer mode.
 - Full keyboard shortcut map and Chromebook/desktop-mode polish.
-- F-Droid readiness and Play distribution review.
+- F-Droid readiness.
 
 ## Research gates
 
 - Additional archive formats such as 7z, tar/gzip and RAR read-only require ABI-size, CVE-response and licence review.
 - Local model runtimes require benchmarks on low-, mid- and high-end devices covering memory, thermals, battery, package size, latency and quality.
-- Broad file access is not added merely for convenience; any future request requires an isolated architecture and explicit platform-policy justification.
 
 ## Community issue labels
 

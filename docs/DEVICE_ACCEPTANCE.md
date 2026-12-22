@@ -1,14 +1,14 @@
 # Device and provider acceptance
 
+For a release candidate, start with the short list in [DEVICE_CHECKS.md](DEVICE_CHECKS.md).
+
 Stable v1 requires execution of this matrix on real Android environments. Unit tests and desktop lint cannot validate provider behavior, persisted grants, background scheduling or OEM lifecycle restrictions.
 
 For every run, record the app commit, device, Android version, provider version, storage type and exact result. Use non-sensitive fixtures.
 
 ## Required environments
 
-- Android 8 / API 26 reference or emulator-compatible device
-- Android 10 / API 29
-- Android 12 / API 31
+- Android 12 / API 31, the oldest version Fylz installs on
 - Android 14 / API 34
 - Android 15 / API 35
 - Android 16 / API 36 when available in the release environment
