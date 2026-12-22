@@ -369,7 +369,9 @@ fun RemoteConnectionsDialog(
             return@let
         }
         PermanentDeleteConfirmationDialog(
-            displayName = "${entry.name}” on “${connection.displayName}",
+            itemCount = 1,
+            totalBytes = entry.sizeBytes.takeUnless { entry.directory },
+            itemName = "${entry.name}” on “${connection.displayName}",
             onDismiss = { pendingDelete = null },
             onConfirm = {
                 pendingDelete = null

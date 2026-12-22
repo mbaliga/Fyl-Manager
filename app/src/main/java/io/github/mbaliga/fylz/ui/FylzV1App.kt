@@ -154,6 +154,7 @@ import io.github.mbaliga.fylz.operations.RunningOperation
 import io.github.mbaliga.fylz.operations.isStagingName
 import io.github.mbaliga.fylz.pdf.PdfPageRef
 import io.github.mbaliga.fylz.pdf.PdfToolService
+import io.github.mbaliga.fylz.preview.resolvePreviewKind
 import io.github.mbaliga.fylz.search.RecursiveSearchEngine
 import io.github.mbaliga.fylz.search.SearchHit
 import io.github.mbaliga.fylz.search.SearchMatchSource
@@ -372,6 +373,8 @@ private fun FylzV1Workspace(
     var previewEncodingOk by remember { mutableStateOf(true) }
     var previewHasBom by remember { mutableStateOf(false) }
     var editorValue by remember { mutableStateOf("") }
+    // What the focused file turned out to be, once looked into; null until then.
+    var previewKind by remember { mutableStateOf<EntryKind?>(null) }
     var previewLoading by remember { mutableStateOf(false) }
     // What to do once the user agrees to throw away unsaved text; null when nothing is being asked.
     var discardEdits by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -827,9 +830,14 @@ private fun FylzV1Workspace(
         previewTruncated = false
         previewEncodingOk = true
         previewHasBom = false
+        previewKind = null
         editorValue = ""
         val entry = focusedEntry ?: return@LaunchedEffect
-        if (!FileType.isTextPreviewable(entry.kind)) return@LaunchedEffect
+        // `.ts` is TypeScript source or an MPEG transport stream depending on what is in it;
+        // resolvePreviewKind looks inside rather than trusting the extension.
+        val kind = resolvePreviewKind(entry, context.contentResolver)
+        previewKind = kind
+        if (!FileType.isTextPreviewable(kind)) return@LaunchedEffect
         previewLoading = true
         runCatching { repository.readText(entry.uri) }
             .onSuccess {
@@ -858,7 +866,7 @@ private fun FylzV1Workspace(
     }
 
     // Text typed into the editor that is not in the file yet.
-    val editorDirty = focusedEntry?.let { FileType.isEditable(it.kind) } == true &&
+    val editorDirty = previewKind?.let(FileType::isEditable) == true &&
         !previewLoading && !previewTruncated && previewEncodingOk &&
         previewText != null && editorValue != previewText
 
@@ -1649,7 +1657,7 @@ private fun FylzV1Workspace(
                     entry = entry,
                     selected = entry.uri in selectedUris,
                     // Only what was read whole and decoded cleanly can be saved without losing data.
-                    editable = FileType.isEditable(entry.kind) && !previewLoading && !previewTruncated && previewEncodingOk,
+                    editable = previewKind?.let(FileType::isEditable) == true && !previewLoading && !previewTruncated && previewEncodingOk,
                     editing = editingPreview,
                     isFolder = entry.isDirectory,
                     onToggleEdit = { editingPreview = !editingPreview },
