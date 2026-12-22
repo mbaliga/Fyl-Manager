@@ -18,7 +18,7 @@ QtObject {
     readonly property color quiet: dark ? "#98a19c" : "#626b66"
     readonly property color faint: dark ? "#5d6661" : "#9aa39e"
     readonly property color accent: dark ? "#9bd3b3" : "#315f49"
-    readonly property color onAccent: dark ? "#0c2318" : "#ffffff"
+    readonly property color accentInk: dark ? "#0c2318" : "#ffffff"
     readonly property color danger: dark ? "#ffb4a8" : "#a63a2a"
     readonly property color folder: dark ? "#7fb698" : "#4f8469"
     readonly property color hover: dark ? "#10ffffff" : "#0a102018"

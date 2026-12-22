@@ -115,6 +115,7 @@ private:
         QMetaObject::invokeMethod(m_window, "settle", Q_ARG(QVariant, QVariant(place)));
         if (opened.isEmpty())
             opened.wait();
+        QTest::qWait(80); // the rows take their places with the next frame
     }
 
     // Kept only when asked for: FYLZ_SHOTS names the folder.

@@ -36,7 +36,7 @@ Item {
             wrapMode: TextEdit.Wrap
             color: Theme.ink
             selectionColor: Theme.accent
-            selectedTextColor: Theme.onAccent
+            selectedTextColor: Theme.accentInk
             font.family: Theme.mono
             font.pixelSize: Math.round(13.5 * Theme.dp)
             // The arrows and Escape belong to the preview.

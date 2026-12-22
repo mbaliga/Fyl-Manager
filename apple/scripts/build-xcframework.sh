@@ -12,6 +12,11 @@ cd "$repo/core" # rust-toolchain.toml applies from here
 rustup target add "${targets[@]}"
 for target in "${targets[@]}"; do
     cargo build --release --locked --package fylz-ffi-c --target "$target"
+    # Without these, protected ZIPs would only fail once someone opens one.
+    needs="$(nm -u "target/$target/release/libfylz_ffi_c.a" 2>/dev/null || true)"
+    for name in _CCKeyDerivationPBKDF _CCCryptorCreate _CCHmacInit; do
+        grep -q "^ *$name" <<< "$needs" || { echo "$target was built without $name: no AES"; exit 1; }
+    done
 done
 
 headers="$(mktemp -d)"

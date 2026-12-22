@@ -10,6 +10,29 @@ MouseArea {
 
     anchors.fill: parent
     hoverEnabled: !win.touch
+    // A mouse drags files; only a finger drags the list.
+    preventStealing: !win.touch
+    drag.target: !win.touch && win.canCarry ? cargo : null
+    drag.threshold: 10 * Theme.dp
+    drag.onActiveChanged: {
+        if (!drag.active)
+            return
+        if (rows.selectedPaths().indexOf(rows.get(row).path) < 0)
+            rows.selectOnly(row)
+        cargo.paths = rows.selectedPaths()
+        win.dragging = true
+        cargo.Drag.active = true
+        // The system's own drag has run and ended by now.
+        cargo.Drag.active = false
+        win.dragging = false
+    }
+    Item {
+        id: cargo
+        property var paths: []
+        Drag.dragType: Drag.Automatic
+        Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
+        Drag.mimeData: ({ "text/uri-list": paths.map(fylz.urlOf).join("\r\n") + "\r\n" })
+    }
     acceptedButtons: Qt.LeftButton | Qt.RightButton
 
     function byFinger(mouse) {
@@ -22,7 +45,7 @@ MouseArea {
     }
     onClicked: function(mouse) {
         if (mouse.button === Qt.RightButton) {
-            if (!rows.get(row).path || rows.selectedPaths.indexOf(rows.get(row).path) < 0)
+            if (!rows.get(row).path || rows.selectedPaths().indexOf(rows.get(row).path) < 0)
                 rows.selectOnly(row)
             owner.at = row
             var at = mapToItem(win.contentItem, mouse.x, mouse.y)

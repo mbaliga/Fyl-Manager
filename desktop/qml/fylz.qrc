@@ -3,6 +3,7 @@
         <file>Choice.qml</file>
         <file>Field.qml</file>
         <file>FileIcon.qml</file>
+        <file>FolderDrop.qml</file>
         <file>HandOver.qml</file>
         <file>Header.qml</file>
         <file>IconButton.qml</file>

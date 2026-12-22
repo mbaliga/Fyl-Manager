@@ -87,14 +87,12 @@ Rectangle {
                     anchors.fill: parent
                     keys: ["text/uri-list"]
                     onDropped: function(event) {
-                        var paths = fylz.pathsOf(event.urls)
-                        if (paths.length === 0)
-                            return
-                        event.accept(Qt.CopyAction)
-                        if (line.place.icon === "trash")
-                            jobs.start({ op: "trash", paths: paths })
-                        else
-                            win.bring(paths, false, line.place.path)
+                        if (line.place.icon !== "trash") {
+                            win.drop(event, line.place.path)
+                        } else if (win.dragging) {
+                            event.accept(Qt.MoveAction)
+                            jobs.start({ op: "trash", paths: fylz.pathsOf(event.urls) })
+                        }
                     }
                 }
             }

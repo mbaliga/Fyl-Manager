@@ -168,6 +168,7 @@ jobs:
         working-directory: core
       - &aqt
         name: Qt ${{ env.QT }}
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           pip install aqtinstall

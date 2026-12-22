@@ -219,6 +219,7 @@ Item {
             }
 
             RowMouse { id: area; owner: view; row: index }
+            FolderDrop { }
         }
     }
 
@@ -277,6 +278,7 @@ Item {
                 maximumLineCount: 2
             }
             RowMouse { id: tileArea; owner: view; row: index }
+            FolderDrop { }
         }
     }
 

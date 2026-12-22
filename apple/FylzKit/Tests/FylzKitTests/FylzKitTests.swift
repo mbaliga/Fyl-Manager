@@ -57,7 +57,8 @@ final class WordsTests: XCTestCase {
             for path in ["", "/x/photos.zip"] {
                 let text = Words.text(for: CoreError(code: code, path: path, detail: ""))
                 XCTAssertFalse(text.isEmpty, code)
-                XCTAssertFalse(text.contains(code), "\(code) shows through: \(text)")
+                // "changed" and "damaged" are words; "no_space" is not.
+                if code.contains("_") { XCTAssertFalse(text.contains(code), "\(code) shows through: \(text)") }
             }
         }
     }

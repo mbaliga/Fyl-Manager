@@ -38,7 +38,8 @@ Item {
         id: left
         x: 12 * Theme.dp
         y: 16 * Theme.dp
-        readonly property bool opensDrawer: !win.wide && win.past.length === 0
+        readonly property bool opensDrawer: !win.wide
+            && (win.past.length === 0 || (win.place.kind === "folder" && win.place.path === fylz.home))
         visible: opensDrawer || win.past.length > 0 || win.wide
         enabled: opensDrawer || win.past.length > 0
         glyph: opensDrawer ? "menu" : "back"

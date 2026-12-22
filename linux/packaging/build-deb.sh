@@ -15,6 +15,7 @@ trap 'rm -rf "$stage"' EXIT
 
 DESTDIR="$stage/deb" cmake --install "$build" --strip >/dev/null
 install -Dm644 "$root/LICENSE" "$stage/deb/usr/share/doc/fylz/copyright"
+install -Dm644 "$root/THIRD_PARTY_NOTICES.md" "$stage/deb/usr/share/doc/fylz/THIRD_PARTY_NOTICES.md"
 
 # dpkg-shlibdeps wants a source package around it; an empty one will do.
 mkdir -p "$stage/debian"

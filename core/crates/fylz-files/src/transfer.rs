@@ -229,7 +229,7 @@ fn one(
                 Ok(())
             }
         })
-        .and_then(|()| place(&part));
+        .and_then(|()| while_writable(&part, &place));
     let landed = match landed {
         Ok(landed) => landed,
         Err(error) => {
@@ -241,6 +241,27 @@ fn one(
         remove_copied(source, &copied)?;
     }
     Ok(Outcome::Done(landed))
+}
+
+/// macOS refuses to rename a folder its owner may not write to, even within one parent. The copy of
+/// a read-only folder is ours until it has its name, so it is made writable for that one step.
+#[cfg(unix)]
+fn while_writable(part: &Path, place: &dyn Fn(&Path) -> Result<PathBuf>) -> Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let metadata = part.symlink_metadata().at(part)?;
+    let mode = metadata.permissions().mode();
+    if !metadata.is_dir() || mode & 0o200 != 0 {
+        return place(part);
+    }
+    fs::set_permissions(part, fs::Permissions::from_mode(mode | 0o200)).at(part)?;
+    let landed = place(part)?;
+    fs::set_permissions(&landed, metadata.permissions()).at(&landed)?;
+    Ok(landed)
+}
+
+#[cfg(not(unix))]
+fn while_writable(part: &Path, place: &dyn Fn(&Path) -> Result<PathBuf>) -> Result<PathBuf> {
+    place(part)
 }
 
 fn same_device_rename(from: &Path, to: &Path) -> io::Result<()> {

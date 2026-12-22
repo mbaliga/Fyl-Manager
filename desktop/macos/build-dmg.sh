@@ -13,6 +13,7 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 
 cp -R "$build/Fylz.app" "$stage/"
+cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$stage/Fylz.app/Contents/Resources/"
 macdeployqt "$stage/Fylz.app" -qmldir="$root/desktop/qml" -always-overwrite
 codesign --force --deep --sign - "$stage/Fylz.app"
 codesign --verify --deep --strict "$stage/Fylz.app"

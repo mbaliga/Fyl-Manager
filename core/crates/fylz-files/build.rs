@@ -201,6 +201,11 @@ fn main() {
     let linux = target.contains("linux");
     let mut cfg = cmake::Config::new(third_party.join("libarchive"));
     for_target(&mut cfg, &target);
+    if target.contains("apple-ios") {
+        // libarchive uses CommonCrypto's AES from Mac OS X 10.6 on. The SDK's headers answer 10.5
+        // for every iPhone, which leaves protected ZIPs out without a word.
+        cfg.cflag("-DMAC_OS_X_VERSION_MIN_REQUIRED=1060");
+    }
     for (key, value) in [
         ("BUILD_SHARED_LIBS", "OFF"),
         // libarchive's own programs and tests.
@@ -237,16 +242,21 @@ fn main() {
     ] {
         cfg.define(key, value);
     }
-    cfg.define("LZ4_INCLUDE_DIR", lz4_prefix.join("include"))
-        .define("LZ4_LIBRARY", &lz4.file)
-        .define("ZSTD_INCLUDE_DIR", zstd_prefix.join("include"))
-        .define("ZSTD_LIBRARY", &zstd.file)
-        .define("ZLIB_INCLUDE_DIR", zlib_prefix.join("include"))
-        .define("ZLIB_LIBRARY", &zlib.file)
-        .define("BZIP2_INCLUDE_DIR", &bzip2_source)
-        .define("BZIP2_LIBRARIES", &bzip2.file)
-        .define("LIBLZMA_INCLUDE_DIR", xz_prefix.join("include"))
-        .define("LIBLZMA_LIBRARY", &xz.file);
+    for (key, path) in [
+        ("LZ4_INCLUDE_DIR", lz4_prefix.join("include")),
+        ("LZ4_LIBRARY", lz4.file.clone()),
+        ("ZSTD_INCLUDE_DIR", zstd_prefix.join("include")),
+        ("ZSTD_LIBRARY", zstd.file.clone()),
+        ("ZLIB_INCLUDE_DIR", zlib_prefix.join("include")),
+        ("ZLIB_LIBRARY", zlib.file.clone()),
+        ("BZIP2_INCLUDE_DIR", bzip2_source.clone()),
+        ("BZIP2_LIBRARIES", bzip2.file.clone()),
+        ("LIBLZMA_INCLUDE_DIR", xz_prefix.join("include")),
+        ("LIBLZMA_LIBRARY", xz.file.clone()),
+    ] {
+        // libarchive's CMake code reads these a second time, where a Windows `\` is an escape.
+        cfg.define(key, path.display().to_string().replace('\\', "/"));
+    }
     let prefix = cfg.build();
 
     // libarchive drops what it cannot link without a word. Look at what it settled on.

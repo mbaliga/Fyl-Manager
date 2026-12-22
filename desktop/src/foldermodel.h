@@ -18,7 +18,6 @@ class FolderModel : public QAbstractListModel
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(QVariantMap error READ error NOTIFY loadingChanged)
     Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
-    Q_PROPERTY(QStringList selectedPaths READ selectedPaths NOTIFY selectionChanged)
     Q_PROPERTY(bool hidden MEMBER m_hidden WRITE setHidden NOTIFY orderChanged)
     Q_PROPERTY(QString sort MEMBER m_sort NOTIFY orderChanged)
     Q_PROPERTY(bool descending MEMBER m_descending NOTIFY orderChanged)
@@ -35,7 +34,9 @@ public:
     bool loading() const { return m_loading; }
     QVariantMap error() const { return m_error; }
     int selectedCount() const { return m_selected; }
-    QStringList selectedPaths() const;
+    // Not a property: QML would hand out a live view of it, and a question about these files would
+    // follow the selection to others.
+    Q_INVOKABLE QStringList selectedPaths() const;
     void setHidden(bool hidden);
 
     Q_INVOKABLE void open(const QVariantMap &location);

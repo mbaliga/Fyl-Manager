@@ -10,6 +10,7 @@ Item {
     property var entries: []
     property bool shown: false
     property int current: -1
+    property point wanted // where the pointer was
 
     anchors.fill: parent
     visible: shown
@@ -30,8 +31,7 @@ Item {
             kept.pop()
         entries = kept
         current = -1
-        card.x = Math.max(8 * Theme.dp, Math.min(x, width - card.width - 8 * Theme.dp))
-        card.y = Math.max(8 * Theme.dp, Math.min(y, height - card.height - 8 * Theme.dp))
+        wanted = Qt.point(x, y)
         shown = true
         popup.forceActiveFocus()
     }
@@ -81,6 +81,9 @@ Item {
 
     Rectangle {
         id: card
+        // Kept inside the window, also once the lines have been laid out.
+        x: Math.max(8 * Theme.dp, Math.min(popup.wanted.x, popup.width - width - 8 * Theme.dp))
+        y: Math.max(8 * Theme.dp, Math.min(popup.wanted.y, popup.height - height - 8 * Theme.dp))
         width: 236 * Theme.dp
         height: column.height + 16 * Theme.dp
         radius: 20 * Theme.dp
@@ -93,10 +96,11 @@ Item {
             y: 8 * Theme.dp
             width: parent.width
             Repeater {
-                model: popup.entries
+                model: popup.entries.length
                 delegate: Item {
                     id: line
-                    readonly property var entry: modelData
+                    // Looked up, not handed over by the model: that would drop the functions.
+                    readonly property var entry: popup.entries[index] || null
                     width: column.width
                     height: (entry ? (win.touch ? 46 : 38) : 9) * Theme.dp
 

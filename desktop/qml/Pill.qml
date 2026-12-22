@@ -12,7 +12,7 @@ Rectangle {
     property bool danger: false
     signal clicked()
 
-    readonly property color ink: primary ? (danger ? Theme.ground : Theme.onAccent)
+    readonly property color ink: primary ? (danger ? Theme.ground : Theme.accentInk)
                                          : danger ? Theme.danger : Theme.ink
 
     implicitWidth: row.implicitWidth + 32 * Theme.dp

@@ -49,6 +49,22 @@ These artifacts are governed by the applicable Google APIs, SDK and service term
 
 The scanner is invoked only after an explicit user action. Availability and implementation can depend on the device and Google Play services.
 
+## Fylz beyond Android
+
+The Ubuntu Touch, Linux, Windows, macOS, iPhone and iPad versions contain, built from the sources pinned in `core/third_party` and `core/Cargo.lock`:
+
+- libarchive 3.8.9 — BSD 2-Clause License, Copyright (c) 2003-2018 Tim Kientzle and others; two files also carry a 3-clause notice of the Regents of the University of California
+- lz4 1.10.0 (library) — BSD 2-Clause License, Copyright (c) 2011-2020 Yann Collet
+- Zstandard 1.5.7 (library) — BSD 3-Clause License, Copyright (c) Meta Platforms, Inc. and affiliates; chosen over its alternative, GPL-2.0
+- zlib 1.3.2 — zlib License, Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler
+- bzip2 1.0.8 (library) — bzip2 licence, BSD-style, Copyright (C) 1996-2019 Julian R Seward
+- XZ Utils 5.8.4 (liblzma) — BSD Zero Clause License
+- serde_json, itoa, memchr, zmij and libc — MIT License or Apache License 2.0; memchr also the Unlicense
+
+The Ubuntu Touch, Linux, Windows and macOS versions use Qt under the GNU Lesser General Public License, version 3 (Qt 5.15 on Ubuntu Touch). Qt is linked dynamically: its libraries are separate files that can be exchanged for another build of the same version. Its source is at https://download.qt.io/official_releases/qt/. The Windows and macOS packages and the AppImage bring Qt with them, including Qt PDF, which contains PDFium (BSD 3-Clause License and Apache License 2.0), and Qt Multimedia, which contains FFmpeg (LGPL-2.1-or-later) on Windows and macOS.
+
+On Linux and Ubuntu Touch, protected ZIPs use the system's OpenSSL (Apache License 2.0).
+
 ## Test-only dependency
 
 - JUnit 4.13.2 — Eclipse Public License 1.0

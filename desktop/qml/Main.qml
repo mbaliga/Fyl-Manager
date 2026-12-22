@@ -23,6 +23,9 @@ Window {
     property bool touch: fylz.platform === "ubuntu-touch"
     readonly property bool inArchive: place.kind === "archive"
     readonly property bool canWrite: place.kind === "folder"
+    readonly property bool canCarry: place.kind === "folder" || place.kind === "search"
+    // Rows of this window are on their way somewhere with the mouse.
+    property bool dragging: false
     readonly property real footRoom: 96 * Theme.dp
     readonly property real keyboard: Qt.inputMethod.visible && touch
                                      ? Qt.inputMethod.keyboardRectangle.height / Screen.devicePixelRatio : 0
@@ -281,7 +284,7 @@ Window {
     // --- doing -----------------------------------------------------------------------------------
 
     function carry(cut) {
-        var paths = rows.selectedPaths
+        var paths = rows.selectedPaths()
         if (paths.length === 0 || place.kind === "archive" || place.kind === "trash")
             return
         fylz.copy(paths, cut)
@@ -314,6 +317,17 @@ Window {
         })
     }
 
+    // Files dropped on a folder: from another window they are copied, from this one moved.
+    function drop(event, folder) {
+        var paths = fylz.pathsOf(event.urls).filter(function(path) {
+            return path !== folder && fylz.parentOf(path) !== folder
+        })
+        if (paths.length === 0)
+            return
+        event.accept(dragging ? Qt.MoveAction : Qt.CopyAction)
+        bring(paths, dragging, folder)
+    }
+
     function sendOff(request) {
         if (request.mode === "move")
             fylz.clearClipboard()
@@ -323,9 +337,9 @@ Window {
 
     function trashSelected() {
         if (place.kind === "trash")
-            purgeSheet.ask(rows.selectedPaths)
+            purgeSheet.ask(rows.selectedPaths())
         else if (!inArchive && rows.selectedCount > 0)
-            jobs.start({ op: "trash", paths: rows.selectedPaths })
+            jobs.start({ op: "trash", paths: rows.selectedPaths() })
     }
 
     function restore(paths) {
@@ -345,7 +359,7 @@ Window {
 
     // `why` is "look" for a preview and "" for a real extraction.
     function unpack(only, folder, why, password) {
-        var archive = place.kind === "archive" ? place.path : rows.selectedPaths[0]
+        var archive = place.kind === "archive" ? place.path : rows.selectedPaths()[0]
         unpackFrom(archive, only, folder, why, password)
     }
     function unpackFrom(archive, only, folder, why, password) {
@@ -356,9 +370,9 @@ Window {
     }
     function unpackHere() {
         if (inArchive)
-            unpack(rows.selectedPaths, fylz.parentOf(place.path), "")
+            unpack(rows.selectedPaths(), fylz.parentOf(place.path), "")
         else
-            rows.selectedPaths.forEach(function(path) { unpackFrom(path, [], fylz.parentOf(path), "") })
+            rows.selectedPaths().forEach(function(path) { unpackFrom(path, [], fylz.parentOf(path), "") })
     }
 
     function describeSelected() {
@@ -569,7 +583,7 @@ Window {
                 Glyph {
                     anchors.horizontalCenter: parent.horizontalCenter
                     name: win.place.kind === "trash" ? "trash" : win.place.kind === "search" ? "search" : "folder"
-                    color: name === "folder" ? Theme.field : Theme.faint
+                    color: win.place.kind === "folder" || win.place.kind === "archive" ? Theme.field : Theme.faint
                     width: 56 * Theme.dp
                     height: width
                     weight: 1
@@ -589,19 +603,13 @@ Window {
                 anchors.fill: list
                 enabled: win.canWrite
                 keys: ["text/uri-list"]
-                onDropped: function(event) {
-                    var paths = fylz.pathsOf(event.urls)
-                    if (paths.length > 0) {
-                        event.accept(Qt.CopyAction)
-                        win.bring(paths, false, win.place.path)
-                    }
-                }
+                onDropped: function(event) { win.drop(event, win.place.path) }
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: 10 * Theme.dp
                     radius: 24 * Theme.dp
                     color: Theme.chosen
-                    visible: parent.containsDrag
+                    visible: parent.containsDrag && !win.dragging
                 }
             }
 
@@ -616,7 +624,7 @@ Window {
                 readonly property bool plain: win.place.kind === "folder" || win.place.kind === "search"
                 readonly property bool single: rows.selectedCount === 1
                 actions: [
-                    { glyph: "undo", label: qsTr("Put back"), when: win.place.kind === "trash", action: function() { win.restore(rows.selectedPaths) } },
+                    { glyph: "undo", label: qsTr("Put back"), when: win.place.kind === "trash", action: function() { win.restore(rows.selectedPaths()) } },
                     { glyph: "unpack", label: qsTr("Unpack"), when: win.inArchive, action: win.unpackHere },
                     { glyph: "copy", label: qsTr("Copy"), when: plain, action: function() { win.carry(false) } },
                     { glyph: "move", label: qsTr("Move"), when: plain, action: function() { win.carry(true) } },
@@ -730,7 +738,7 @@ Window {
         var file = one && !items[0].folder
         if (place.kind === "trash") {
             menu.open(x, y, [
-                { text: qsTr("Put back"), glyph: "undo", action: function() { restore(rows.selectedPaths) } },
+                { text: qsTr("Put back"), glyph: "undo", action: function() { restore(rows.selectedPaths()) } },
                 null,
                 { text: qsTr("Delete for good\u2026"), glyph: "trash", danger: true, action: trashSelected }
             ])
@@ -798,10 +806,10 @@ Window {
         fylz.setSetting("hidden", rows.hidden)
     }
 
-    Key { sequence: StandardKey.Copy; onActivated: win.carry(false) }
-    Key { sequence: StandardKey.Cut; onActivated: win.carry(true) }
-    Key { sequence: StandardKey.Paste; onActivated: win.paste() }
-    Key { sequence: StandardKey.SelectAll; onActivated: rows.selectAll() }
+    Key { sequences: [StandardKey.Copy]; onActivated: win.carry(false) }
+    Key { sequences: [StandardKey.Cut]; onActivated: win.carry(true) }
+    Key { sequences: [StandardKey.Paste]; onActivated: win.paste() }
+    Key { sequences: [StandardKey.SelectAll]; onActivated: rows.selectAll() }
     Key { sequences: ["Del", "Ctrl+Backspace"]; onActivated: win.trashSelected() }
     Key { sequence: "F2"; onActivated: win.renameSelected() }
     Key { sequence: "F5"; onActivated: rows.refresh() }
@@ -809,11 +817,11 @@ Window {
     Key { sequence: "Ctrl+Shift+N"; onActivated: if (win.canWrite) win.newSheet.ask(true) }
     Key { sequence: "Ctrl+H"; onActivated: win.toggleHidden() }
     Key { sequence: "Ctrl+I"; onActivated: win.describeSelected() }
-    Key { sequence: StandardKey.Find; onActivated: header.startSearch() }
+    Key { sequences: [StandardKey.Find]; onActivated: header.startSearch() }
     Key { sequences: ["Backspace", "Alt+Up", "Ctrl+Up"]; onActivated: win.up() }
     Key { sequences: ["Alt+Left", "Ctrl+["]; onActivated: win.back() }
     Key { sequences: ["Alt+Right", "Ctrl+]"]; onActivated: win.forward() }
     Key { sequence: "Escape"; onActivated: rows.selectedCount > 0 ? rows.clearSelection() : header.stopSearch() }
-    Shortcut { sequence: StandardKey.Quit; onActivated: Qt.quit() }
-    Shortcut { sequence: StandardKey.Close; onActivated: win.close() }
+    Shortcut { sequences: [StandardKey.Quit]; onActivated: Qt.quit() }
+    Shortcut { sequences: [StandardKey.Close]; onActivated: win.close() }
 }

@@ -36,6 +36,8 @@ ln -s "linuxdeploy-plugin-qt-$A.AppImage" "$TOOLS/linuxdeploy-plugin-qt"
 
 # No FUSE on a CI runner: the tools unpack themselves instead.
 export APPIMAGE_EXTRACT_AND_RUN=1 PATH="$TOOLS:$PATH" ARCH="$A"
+QMAKE="$(command -v qmake6)" # the plugin would take a Qt 5 beside it otherwise
+export QMAKE
 export QML_SOURCES_PATHS="$root/desktop/qml"
 LINUXDEPLOY_OUTPUT_VERSION="$(sed -n 's/^project(fylz VERSION \([0-9.]*\).*/\1/p' "$root/desktop/CMakeLists.txt")"
 export LINUXDEPLOY_OUTPUT_VERSION
@@ -47,6 +49,7 @@ done
 export EXTRA_PLATFORM_PLUGINS="$platforms"
 
 DESTDIR="$work/AppDir" cmake --install "$build" --strip >/dev/null
+install -Dm644 -t "$work/AppDir/usr/share/doc/fylz" "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 cd "$work"

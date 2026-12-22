@@ -1,29 +1,15 @@
-# Fylz for Files (iOS / iPadOS)
+# Fylz for iPhone and iPad
 
-**This is a document browser for archives. It is not the Fylz file manager and it is not a port of
-the Android app.** iOS gives an app no way to manage the device's files, so the Android product
-cannot exist here; this app runs the same Rust archive engine and shows it through SwiftUI.
-Design, decisions and evidence labels: [`docs/design/ios-fylz-for-files.md`](../docs/design/ios-fylz-for-files.md).
+Opens, previews, unpacks and packs archives. SwiftUI over the Rust core.
 
-What it does: open an archive you pick (or "Open in Fylz"), identify it by content, list it, show
-whether extraction is allowed *and why not* if it is not, and extract it into
-`On My iPhone / Fylz / Extracted / <name>` without overwriting anything.
+- `FylzKit/`: the core's answers as Swift types and the words for its errors. `swift test` runs it.
+- `FylzApp/`: the app. `Core.swift` is the only file that calls the core.
+- `FylzUITests/`: goes through the app in a simulator, on samples a debug build makes.
+- `Config/Bundle.xcconfig`: bundle identifier and version.
+- `scripts/`: the core as an XCFramework, the simulator test, the unsigned device build.
 
-Privacy: no network, no analytics, no accounts. The only crash reports are the ones **Apple**
-collects for TestFlight / App Store installs if you allow that in iOS Settings; the app sends
-nothing itself.
+To run it: `scripts/build-xcframework.sh`, then `xcodegen generate` here, then open `Fylz.xcodeproj`.
+The project file is generated and not committed.
 
-## Build (needs a Mac with Xcode 15+; CI does the same on `macos-latest`)
-
-```sh
-git submodule update --init core/third_party/libarchive core/third_party/zlib \
-  core/third_party/bzip2 core/third_party/xz core/third_party/zstd core/third_party/lz4
-brew install xcodegen
-apple/scripts/build-xcframework.sh          # Rust core -> XCFramework + Swift bindings
-(cd apple && xcodegen generate --spec project.yml)
-open apple/FylzForFiles.xcodeproj           # or xcodebuild, see .github/workflows/apple-ios.yml
-(cd apple/FylzKit && swift test)            # the pure-Swift logic
-```
-
-The bundle id (`com.asoc.fylz`) lives only in `Config/Bundle.xcconfig`. No signing material is in
-the repo. **Nothing here has been compiled or run on an Apple platform**; see `OWNER_VERIFY.md`.
+For the App Store: the Apple Developer Program, an app record for `com.asoc.fylz`, and your team in
+Xcode. The app has no network code, no accounts and no analytics (`FylzApp/PrivacyInfo.xcprivacy`).

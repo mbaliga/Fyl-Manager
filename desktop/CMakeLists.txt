@@ -41,8 +41,10 @@ else()
     set(core_out "${core_target_dir}")
     if(FYLZ_RUST_TARGET)
         list(APPEND core_args --target ${FYLZ_RUST_TARGET})
-        # A cross-compiling container brings a compiler with the target set up: use that one.
+        # A cross-compiling container brings a compiler with the target set up: use that one, with a
+        # place of its own for downloads, since the container's is read-only.
         set(core_run_dir "${CMAKE_CURRENT_BINARY_DIR}")
+        set(core_env ${CMAKE_COMMAND} -E env "CARGO_HOME=${CMAKE_CURRENT_BINARY_DIR}/cargo")
         string(APPEND core_out "/${FYLZ_RUST_TARGET}")
     endif()
     if(MSVC)
@@ -53,7 +55,7 @@ else()
     find_program(CARGO cargo HINTS "$ENV{CARGO_HOME}/bin" "$ENV{HOME}/.cargo/bin" REQUIRED)
     # Cargo knows best whether anything changed, so it is asked every time.
     add_custom_target(fylz_core_build
-        COMMAND ${CARGO} ${core_args}
+        COMMAND ${core_env} ${CARGO} ${core_args}
         WORKING_DIRECTORY "${core_run_dir}"
         BYPRODUCTS "${core_library}"
         COMMENT "Building the Rust core"
@@ -125,7 +127,7 @@ if(FYLZ_CLICK)
         configure_file("../ut/${file}.in" "${file}" @ONLY)
         install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${file}" DESTINATION .)
     endforeach()
-    install(FILES ../ut/fylz.desktop DESTINATION .)
+    install(FILES ../ut/fylz.desktop ../LICENSE ../THIRD_PARTY_NOTICES.md DESTINATION .)
     install(FILES icons/fylz.png DESTINATION .)
 elseif(NOT WIN32 AND NOT APPLE)
     include(GNUInstallDirs)

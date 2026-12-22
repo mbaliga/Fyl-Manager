@@ -1,3 +1,14 @@
 home
 phone
 pack
+conflict
+archive
+picture
+dark
+menu
+phone-selected
+phone-places
+ios-home
+ios-archive
+ios-unpacked
+ios-password
