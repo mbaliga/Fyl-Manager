@@ -11,9 +11,11 @@ Rectangle {
     visible: opacity > 0
     opacity: 0
     z: 100
-    anchors.top: parent.bottom
-    anchors.topMargin: 4 * Theme.dp
-    x: Math.min(0, 0) + (parent.width - width) / 2
+    property bool above: false
+    y: above ? -height - 8 * Theme.dp : parent.height + 4 * Theme.dp
+    // Under the middle of its glyph, but inside the window.
+    x: shown ? Math.min((parent.width - width) / 2,
+                        win.width - parent.mapToItem(null, 0, 0).x - width - 8 * Theme.dp) : 0
     width: label.implicitWidth + 18 * Theme.dp
     height: label.implicitHeight + 10 * Theme.dp
     radius: height / 2

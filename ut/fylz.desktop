@@ -1,9 +1,10 @@
 [Desktop Entry]
 Name=Fylz
-Comment=A file manager for Ubuntu Touch and desktop Linux
-Icon=io.github.mbaliga.Fylz.svg
+Comment=Browse, copy, preview and pack your files
+Icon=fylz.png
 Exec=fylz
 Terminal=false
 Type=Application
+X-Lomiri-Touch=true
+X-Lomiri-Splash-Color=#fdfefd
 X-Ubuntu-Touch=true
-X-Ubuntu-Splash-Color=#000000

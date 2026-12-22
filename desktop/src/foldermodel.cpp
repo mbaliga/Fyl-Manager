@@ -2,6 +2,7 @@
 
 #include <QFutureWatcher>
 #include <QSet>
+#include <QThread>
 #include <QtConcurrent>
 
 #include "core.h"

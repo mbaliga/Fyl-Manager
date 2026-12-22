@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use fylz_files::Result;
-use serde_json::Value;
 
 pub type TrashHook = unsafe extern "C" fn(*const c_char, *mut c_char, usize) -> i32;
 
@@ -65,7 +64,7 @@ pub use linux::*;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod linux {
     use super::*;
-    use crate::json;
+    use crate::json as j;
     use fylz_files::dir;
     use fylz_files::pathtext;
     use fylz_files::trash;
@@ -73,9 +72,10 @@ mod linux {
     use fylz_files::Code;
     use fylz_files::Error;
     use serde_json::json;
+    use serde_json::Value;
 
     pub fn list(request: &Value) -> Result<Value> {
-        let items: Vec<Value> = trash::list(&json::paths(request, "volumes"))
+        let items: Vec<Value> = trash::list(&j::paths(request, "volumes"))
             .iter()
             .filter_map(row)
             .collect();
@@ -83,7 +83,7 @@ mod linux {
     }
 
     fn row(record: &Record) -> Option<Value> {
-        let mut row = json::item(&dir::describe(&record.item)?);
+        let mut row = j::item(&dir::describe(&record.item)?);
         let name = pathtext::name_text(&record.original);
         if row["folder"] == false {
             row["class"] = json!(fylz_files::preview::class_of(&name).name());
@@ -95,7 +95,7 @@ mod linux {
     }
 
     pub fn records(request: &Value) -> Vec<Record> {
-        trash::list(&json::paths(request, "volumes"))
+        trash::list(&j::paths(request, "volumes"))
     }
 
     pub fn record(item: &Path, all: &[Record]) -> Result<Record> {

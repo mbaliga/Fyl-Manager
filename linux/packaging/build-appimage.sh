@@ -1,19 +1,15 @@
 #!/usr/bin/env bash
-# Build an UNSIGNED AppImage of the Fylz desktop shell (CI only; needs the Qt 5 dev packages and
-# network access to GitHub releases). Qt is bundled DYNAMICALLY (LGPL: replaceable libraries).
-#   linux/packaging/build-appimage.sh <path-to-fylz-binary> [out-dir]
-# Tool versions are pinned and sha256-verified below. The resulting AppImage embeds the glibc of
-# the build host, so it runs on that Ubuntu release and newer, not on older distros.
+# Makes an unsigned AppImage from a finished CMake build: the program with its own Qt, for any
+# distribution at least as new as the one it was built on.
+#   linux/packaging/build-appimage.sh <build-dir> [out-dir]
+# Downloads linuxdeploy and its Qt plugin, both pinned and checked. Qt stays in separate library
+# files, as its licence asks.
 set -euo pipefail
 
-BIN="${1:?usage: build-appimage.sh <fylz-binary> [out-dir]}"
-OUT="${2:-$PWD}"
-# The script cd's into a temp dir before linuxdeploy runs, so a relative binary path must be
-# resolved now, while we are still in the caller's directory.
-[ -f "$BIN" ] || { echo "no such binary: $BIN" >&2; exit 1; }
-BIN="$(cd "$(dirname "$BIN")" && pwd)/$(basename "$BIN")"
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APPID="io.github.mbaliga.Fylz"
+build="$(cd "${1:?usage: build-appimage.sh <build-dir> [out-dir]}" && pwd)"
+out="${2:-$PWD}"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+id="io.github.mbaliga.Fylz"
 case "$(uname -m)" in
     x86_64)
         A=x86_64
@@ -25,8 +21,9 @@ case "$(uname -m)" in
         QT_SHA=bf1c24aff6d749b5cf423afad6f15abd4440f81dec1aab95706b25f6667cdcf1 ;;
     *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;;
 esac
-TOOLS="$(mktemp -d)"; APPDIR="$(mktemp -d)/AppDir"
-trap 'rm -rf "$TOOLS" "$(dirname "$APPDIR")"' EXIT
+TOOLS="$(mktemp -d)"
+work="$(mktemp -d)"
+trap 'rm -rf "$TOOLS" "$work"' EXIT
 
 fetch() { # url sha256 dest
     curl -fsSL --retry 3 -o "$3" "$1"
@@ -37,21 +34,22 @@ fetch "https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-2025
 fetch "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-$A.AppImage" "$QT_SHA" "$TOOLS/linuxdeploy-plugin-qt-$A.AppImage"
 ln -s "linuxdeploy-plugin-qt-$A.AppImage" "$TOOLS/linuxdeploy-plugin-qt"
 
-# AppImages cannot FUSE-mount on a stock CI runner: extract-and-run instead.
+# No FUSE on a CI runner: the tools unpack themselves instead.
 export APPIMAGE_EXTRACT_AND_RUN=1 PATH="$TOOLS:$PATH" ARCH="$A"
-export QML_SOURCES_PATHS="$HERE/../core/crates/fylz-ffi-qt/qml"
-VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$HERE/../core/crates/fylz-ffi-qt/Cargo.toml" | head -n1)"
-export LINUXDEPLOY_OUTPUT_VERSION="$VERSION"
-# The Qt plugin bundles only the xcb platform plugin by default; the CI smoke runs the AppImage
-# under QT_QPA_PLATFORM=offscreen, so ship that plugin too (it is tiny).
-export EXTRA_PLATFORM_PLUGINS="libqoffscreen.so"
+export QML_SOURCES_PATHS="$root/desktop/qml"
+LINUXDEPLOY_OUTPUT_VERSION="$(sed -n 's/^project(fylz VERSION \([0-9.]*\).*/\1/p' "$root/desktop/CMakeLists.txt")"
+export LINUXDEPLOY_OUTPUT_VERSION
+# Beside the usual X11: Wayland, and the windowless platform the CI starts it on.
+platforms=libqoffscreen.so
+for plugin in "$(qmake6 -query QT_INSTALL_PLUGINS)"/platforms/libqwayland-*.so; do
+    [ -f "$plugin" ] && platforms="$platforms;$(basename "$plugin")"
+done
+export EXTRA_PLATFORM_PLUGINS="$platforms"
 
-mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
-cd "$(dirname "$APPDIR")"
-linuxdeploy --appdir "$APPDIR" --plugin qt \
-    --executable "$BIN" \
-    --desktop-file "$HERE/$APPID.desktop" \
-    --icon-file "$HERE/$APPID.svg" \
-    --output appimage
-mv ./*.AppImage "$OUT/"
-ls -1 "$OUT"/*.AppImage
+DESTDIR="$work/AppDir" cmake --install "$build" --strip >/dev/null
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+cd "$work"
+linuxdeploy --appdir AppDir --plugin qt --desktop-file "AppDir/usr/share/applications/$id.desktop" --output appimage
+mv ./*.AppImage "$out/"
+ls -1 "$out"/*.AppImage

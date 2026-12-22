@@ -63,6 +63,7 @@ Rectangle {
             model: bar.kept.length
             delegate: IconButton {
                 readonly property var entry: bar.kept[index] || ({})
+                tipAbove: true
                 glyph: entry.glyph || ""
                 label: entry.label || ""
                 onClicked: entry.action()

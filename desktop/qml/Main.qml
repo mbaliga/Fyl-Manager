@@ -65,22 +65,28 @@ Window {
     color: Theme.ground
 
     Component.onCompleted: {
-        if (start === "") {
-            settle(place)
-        } else {
-            fylz.call({ op: "describe", path: start }, function(answer) {
-                if (answer.ok && answer.ok.folder) {
-                    settle({ kind: "folder", path: start })
-                } else if (answer.ok) {
-                    bringUp = [start]
-                    settle({ kind: "folder", path: fylz.parentOf(start) })
-                    openItem(answer.ok)
-                } else {
-                    settle(place)
-                    toast.say(words(answer.error), true)
-                }
-            })
-        }
+        settle(place)
+        if (start !== "")
+            openPath(start)
+    }
+    Connections {
+        target: fylz
+        function onOpenRequested(path) { win.openPath(path) }
+    }
+
+    // A path from outside: the command line, another app, the Dock.
+    function openPath(path) {
+        fylz.call({ op: "describe", path: path }, function(answer) {
+            if (answer.error) {
+                toast.say(words(answer.error), true)
+            } else if (answer.ok.folder) {
+                go({ kind: "folder", path: path })
+            } else {
+                bringUp = [path]
+                go({ kind: "folder", path: fylz.parentOf(path) })
+                openItem(answer.ok)
+            }
+        })
     }
 
     // --- moving around ---------------------------------------------------------------------------
@@ -103,7 +109,8 @@ Window {
             rows.refresh()
             return
         }
-        header.searching = false
+        if (to.kind !== "search")
+            header.searching = false
         // A search that is being refined is one step back, not one for each letter.
         if (place.kind !== "search" || to.kind !== "search")
             past = past.concat([place])
@@ -157,9 +164,7 @@ Window {
             }
             return
         }
-        var searching = header.searching
         go({ kind: "search", path: place.path, query: text.trim() })
-        header.searching = searching
     }
 
     function setView(name) {
@@ -791,11 +796,6 @@ Window {
     function toggleHidden() {
         rows.hidden = !rows.hidden
         fylz.setSetting("hidden", rows.hidden)
-    }
-
-    component Key: Shortcut {
-        enabled: !win.asking && !header.searchField.input.activeFocus
-        context: Qt.WindowShortcut
     }
 
     Key { sequence: StandardKey.Copy; onActivated: win.carry(false) }

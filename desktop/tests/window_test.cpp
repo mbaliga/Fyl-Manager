@@ -112,7 +112,7 @@ private:
         QSignalSpy opened(&rows(), &FolderModel::opened);
         QVariantMap place { { QStringLiteral("kind"), QStringLiteral("folder") },
                             { QStringLiteral("path"), path } };
-        QMetaObject::invokeMethod(m_window, "go", Q_ARG(QVariant, place));
+        QMetaObject::invokeMethod(m_window, "settle", Q_ARG(QVariant, QVariant(place)));
         if (opened.isEmpty())
             opened.wait();
     }
@@ -147,7 +147,7 @@ private slots:
         write(home + "/Documents/letter.txt", "Dear all,\n");
         write(home + "/Documents/plans/first floor.txt", "walls\n");
         write(home + "/Work/letter.txt", "another letter\n");
-        write(home + "/song.mp3", QByteArray(5'400'000, 'x'));
+        write(home + "/song.mp3", QByteArray(5400000, 'x'));
         QImage picture(900, 600, QImage::Format_RGB32);
         QLinearGradient sky(0, 0, 0, 600);
         sky.setColorAt(0, QColor("#f3c9a0"));
@@ -375,7 +375,7 @@ private slots:
 
     void iconsAndDarkColours()
     {
-        QMetaObject::invokeMethod(m_window, "setView", Q_ARG(QVariant, QStringLiteral("grid")));
+        QMetaObject::invokeMethod(m_window, "setView", Q_ARG(QVariant, QVariant(QStringLiteral("grid"))));
         QTest::keyClick(m_window, Qt::Key_A, Qt::ControlModifier);
         QTRY_COMPARE(rows().selectedCount(), rows().count());
         rows().clearSelection();
@@ -384,7 +384,7 @@ private slots:
         QTRY_VERIFY(withText(QStringLiteral("Dark colours")));
         click(withText(QStringLiteral("Dark colours")));
         shot(QStringLiteral("dark"));
-        QMetaObject::invokeMethod(m_window, "setView", Q_ARG(QVariant, QStringLiteral("list")));
+        QMetaObject::invokeMethod(m_window, "setView", Q_ARG(QVariant, QVariant(QStringLiteral("list"))));
     }
 
     // Last: from here on the window is a phone.

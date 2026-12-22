@@ -1,7 +1,7 @@
 # Fylz for Ubuntu Touch, Linux, Windows and macOS: one Qt Quick shell over the Rust core.
 # Qt 5.15 (Ubuntu Touch) and Qt 6 build from the same sources; -DFYLZ_QT=5 picks the older one.
 cmake_minimum_required(VERSION 3.16)
-project(fylz VERSION 0.2.0 LANGUAGES CXX)
+project(fylz VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,10 +35,14 @@ if(FYLZ_CORE_LIBRARY)
     set(core_library "${FYLZ_CORE_LIBRARY}")
 else()
     set(core_target_dir "${CMAKE_CURRENT_BINARY_DIR}/core")
-    set(core_args build --release --locked --package fylz-ffi-c --target-dir "${core_target_dir}")
+    set(core_args build --release --locked --manifest-path "${core_dir}/Cargo.toml"
+        --package fylz-ffi-c --target-dir "${core_target_dir}")
+    set(core_run_dir "${core_dir}") # where rust-toolchain.toml picks the compiler
     set(core_out "${core_target_dir}")
     if(FYLZ_RUST_TARGET)
         list(APPEND core_args --target ${FYLZ_RUST_TARGET})
+        # A cross-compiling container brings a compiler with the target set up: use that one.
+        set(core_run_dir "${CMAKE_CURRENT_BINARY_DIR}")
         string(APPEND core_out "/${FYLZ_RUST_TARGET}")
     endif()
     if(MSVC)
@@ -50,7 +54,7 @@ else()
     # Cargo knows best whether anything changed, so it is asked every time.
     add_custom_target(fylz_core_build
         COMMAND ${CARGO} ${core_args}
-        WORKING_DIRECTORY "${core_dir}"
+        WORKING_DIRECTORY "${core_run_dir}"
         BYPRODUCTS "${core_library}"
         COMMENT "Building the Rust core"
         VERBATIM USES_TERMINAL)
@@ -100,27 +104,28 @@ set(app_sources src/main.cpp qml/fylz.qrc)
 if(WIN32)
     list(APPEND app_sources icons/fylz.rc)
 elseif(APPLE)
-    set(icns "${CMAKE_CURRENT_SOURCE_DIR}/icons/fylz.icns")
-    if(EXISTS "${icns}")
-        list(APPEND app_sources "${icns}")
-        set_source_files_properties("${icns}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-    endif()
+    list(APPEND app_sources icons/fylz.icns)
+    set_source_files_properties(icons/fylz.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 endif()
 add_executable(fylz ${app_sources})
 target_link_libraries(fylz PRIVATE fylz_shell)
+target_include_directories(fylz PRIVATE icons) # where fylz.rc finds its picture
 set_target_properties(fylz PROPERTIES
     WIN32_EXECUTABLE ON
     MACOSX_BUNDLE ON
-    OUTPUT_NAME $<IF:$<PLATFORM_ID:Darwin>,Fylz,fylz>
-    MACOSX_BUNDLE_BUNDLE_NAME "Fylz"
-    MACOSX_BUNDLE_GUI_IDENTIFIER "com.asoc.fylz"
-    MACOSX_BUNDLE_ICON_FILE "fylz.icns"
-    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-    MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/macos/Info.plist.in")
+
+if(APPLE)
+    set_target_properties(fylz PROPERTIES OUTPUT_NAME Fylz)
+endif()
 
 if(FYLZ_CLICK)
     install(TARGETS fylz RUNTIME DESTINATION .)
-    install(FILES ../ut/manifest.json ../ut/fylz.apparmor ../ut/fylz.desktop DESTINATION .)
+    foreach(file manifest.json fylz.apparmor)
+        configure_file("../ut/${file}.in" "${file}" @ONLY)
+        install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${file}" DESTINATION .)
+    endforeach()
+    install(FILES ../ut/fylz.desktop DESTINATION .)
     install(FILES icons/fylz.png DESTINATION .)
 elseif(NOT WIN32 AND NOT APPLE)
     include(GNUInstallDirs)

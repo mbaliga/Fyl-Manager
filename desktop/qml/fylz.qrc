@@ -6,6 +6,7 @@
         <file>HandOver.qml</file>
         <file>Header.qml</file>
         <file>IconButton.qml</file>
+        <file>Key.qml</file>
         <file>Label.qml</file>
         <file>Main.qml</file>
         <file>Pill.qml</file>

@@ -1,7 +1,6 @@
 // swift-tools-version:5.9
-// FylzKit: the pure-Swift logic of "Fylz for Files" (iOS). No UIKit, no SwiftUI, no FFI import, so
-// it builds and tests on Linux as well as on macOS. The app target adapts the uniffi-generated
-// FylzCore module to `ArchiveEngine` (apple/FylzApp/CoreEngine.swift).
+// FylzKit: what the core's answers mean, in Swift, and the words for them. No UIKit, no SwiftUI
+// and no C import, so `swift test` runs it anywhere.
 import PackageDescription
 
 let package = Package(

@@ -5,7 +5,7 @@ import "."
 MouseArea {
     id: area
 
-    property var view
+    property var owner // the Rows this is in
     property int row
 
     anchors.fill: parent
@@ -18,22 +18,22 @@ MouseArea {
 
     onPressed: function(mouse) {
         win.touch = byFinger(mouse)
-        view.forceActiveFocus()
+        owner.forceActiveFocus()
     }
     onClicked: function(mouse) {
         if (mouse.button === Qt.RightButton) {
             if (!rows.get(row).path || rows.selectedPaths.indexOf(rows.get(row).path) < 0)
                 rows.selectOnly(row)
-            view.at = row
+            owner.at = row
             var at = mapToItem(win.contentItem, mouse.x, mouse.y)
-            view.menuWanted(row, at.x, at.y)
+            owner.menuWanted(row, at.x, at.y)
             return
         }
-        view.press(row, mouse, byFinger(mouse))
+        owner.press(row, mouse, byFinger(mouse))
     }
     onDoubleClicked: function(mouse) {
         if (mouse.button === Qt.LeftButton && !byFinger(mouse))
-            view.activated(row)
+            owner.activated(row)
     }
     onPressAndHold: function(mouse) {
         if (byFinger(mouse) || win.touch)

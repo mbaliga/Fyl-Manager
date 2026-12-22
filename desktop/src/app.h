@@ -77,7 +77,12 @@ public:
 
     void updateDark();
 
+protected:
+    // macOS hands over files as events, not as arguments.
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 signals:
+    void openRequested(const QString &path);
     void systemDarkChanged();
     void placesChanged();
     void clipboardChanged();

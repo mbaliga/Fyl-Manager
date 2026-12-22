@@ -332,7 +332,7 @@ mod tests {
         let bin = bin(&dir);
         let record = trash_into(&bin, &file, 1_600_000_000).unwrap();
         assert!(!file.exists());
-        assert_eq!(list_bin(&bin), [record.clone()]);
+        assert_eq!(list_bin(&bin), std::slice::from_ref(&record));
         assert_eq!(record.original, file);
         assert_eq!(restore(&record).unwrap(), file);
         assert_eq!(fs::read(&file).unwrap(), b"A");

@@ -1,65 +1,45 @@
 #!/usr/bin/env bash
-# Build an UNSIGNED .deb of the Fylz desktop shell from an already-built `fylz` binary.
-#   linux/packaging/build-deb.sh <path-to-fylz-binary> [out-dir]
-# Depends: is derived from the binary's real shared-library needs (ldd + dpkg -S), so it is
-# correct for whichever Ubuntu/Debian release the binary was built on -- and ONLY installable on
-# that release or newer. dpkg-deb only; no root needed (--root-owner-group).
+# Makes an unsigned .deb from a finished CMake build.
+#   linux/packaging/build-deb.sh <build-dir> [out-dir]
+# Depends is worked out from what the program links, so the package fits the release it was built
+# on and newer ones.
 set -euo pipefail
 
-BIN="${1:?usage: build-deb.sh <fylz-binary> [out-dir]}"
-OUT="${2:-$PWD}"
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ROOT="$(cd "$HERE/.." && pwd)"
-APPID="io.github.mbaliga.Fylz"
-VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/core/crates/fylz-ffi-qt/Cargo.toml" | head -n1)"
-ARCH="$(dpkg --print-architecture)"
-STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
+build="$(cd "${1:?usage: build-deb.sh <build-dir> [out-dir]}" && pwd)"
+out="${2:-$PWD}"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+version="$(sed -n 's/^project(fylz VERSION \([0-9.]*\).*/\1/p' "$root/desktop/CMakeLists.txt")"
+arch="$(dpkg --print-architecture)"
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
 
-install -Dm755 "$BIN" "$STAGE/usr/bin/fylz"
-install -Dm644 "$HERE/$APPID.desktop" "$STAGE/usr/share/applications/$APPID.desktop"
-install -Dm644 "$HERE/$APPID.svg" "$STAGE/usr/share/icons/hicolor/scalable/apps/$APPID.svg"
-install -Dm644 "$HERE/$APPID.metainfo.xml" "$STAGE/usr/share/metainfo/$APPID.metainfo.xml"
-install -Dm644 "$ROOT/LICENSE" "$STAGE/usr/share/doc/fylz/copyright"
-# Strip only on the staged copy (the cargo artifact stays debuggable).
-strip --strip-unneeded "$STAGE/usr/bin/fylz" 2>/dev/null || true
+DESTDIR="$stage/deb" cmake --install "$build" --strip >/dev/null
+install -Dm644 "$root/LICENSE" "$stage/deb/usr/share/doc/fylz/copyright"
 
-# Which Qt did cxx-qt-build link? (It prefers qmake6 when both are installed; pin it with
-# QT_VERSION_MAJOR=6 QMAKE=/usr/lib/qt6/bin/qmake when building.) The QML modules the shell imports
-# at run time are not visible to ldd, so name them per Qt major.
-if ldd "$STAGE/usr/bin/fylz" | grep -q 'libQt6'; then
-    qml_deps="qml6-module-qtquick, qml6-module-qtquick-window"
-elif ldd "$STAGE/usr/bin/fylz" | grep -q 'libQt5'; then
-    qml_deps="qml-module-qtquick2, qml-module-qtquick-window2"
-else
-    echo "build-deb: $BIN links neither Qt 5 nor Qt 6" >&2; exit 1
-fi
+# dpkg-shlibdeps wants a source package around it; an empty one will do.
+mkdir -p "$stage/debian"
+printf 'Source: fylz\nMaintainer: Fylz <mbaliga@users.noreply.github.com>\n\nPackage: fylz\nArchitecture: any\nDescription: x\n' > "$stage/debian/control"
+libraries="$(cd "$stage" && dpkg-shlibdeps -O deb/usr/bin/fylz | sed -n 's/^shlibs:Depends=//p')"
+# What the QML asks for by name, which no linker sees.
+qml="qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtqml, qml6-module-qtqml-workerscript"
 
-# Runtime deps: the packages that own each linked library, minus the libc family we always need
-# anyway; plus the QML module the shell imports at run time (not visible to ldd).
-deps="$(ldd "$STAGE/usr/bin/fylz" | awk '/=>/ && $3 ~ /^\// {print $3}' | while read -r lib; do
-    dpkg -S "$(readlink -f "$lib")" 2>/dev/null | cut -d: -f1 | head -n1
-done | sort -u | paste -sd, | sed 's/,/, /g')"
-deps="$deps, $qml_deps"
-deps="$(tr ',' '\n' <<<"$deps" | sed 's/^ *//' | grep -v '^$' | sort -u | paste -sd, | sed 's/,/, /g')"
-
-mkdir -p "$STAGE/DEBIAN"
-SIZE="$(du -sk "$STAGE/usr" | cut -f1)"
-cat > "$STAGE/DEBIAN/control" <<EOF
+mkdir -p "$stage/deb/DEBIAN" "$out"
+cat > "$stage/deb/DEBIAN/control" <<EOF
 Package: fylz
-Version: $VERSION
-Architecture: $ARCH
-Maintainer: Fylz maintainers <mbaliga@users.noreply.github.com>
-Installed-Size: $SIZE
-Depends: $deps
+Version: $version
+Architecture: $arch
+Maintainer: Fylz <mbaliga@users.noreply.github.com>
+Installed-Size: $(du -sk "$stage/deb/usr" | cut -f1)
+Depends: $libraries, $qml
+Recommends: qml6-module-qtmultimedia, qt6-image-formats-plugins, qt6-svg-plugins | libqt6svg6, qt6-wayland
 Section: utils
 Priority: optional
 Homepage: https://github.com/mbaliga/Fyl-Manager
-Description: Fylz file manager (early Qt shell)
- Browse folders and look inside archives without extracting them. Read-only
- in this version. No telemetry; it makes no network connections.
+Description: Fylz file manager
+ Browse, copy, move, preview and pack files. Opens ZIP, 7-Zip, RAR, TAR and
+ other archives like folders and makes ZIP and TAR ones, with a password if
+ you like. Everything removed goes to the system trash.
 EOF
-mkdir -p "$OUT"
-DEB="$OUT/fylz_${VERSION}_${ARCH}.deb"
-dpkg-deb --root-owner-group -Zxz --build "$STAGE" "$DEB" >/dev/null
-echo "$DEB"
+deb="$out/fylz_${version}_${arch}.deb"
+dpkg-deb --root-owner-group -Zxz --build "$stage/deb" "$deb" >/dev/null
+echo "$deb"

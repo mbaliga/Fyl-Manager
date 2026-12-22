@@ -2,10 +2,12 @@
 Type=Application
 Name=Fylz
 GenericName=File Manager
-Comment=Browse folders and archives with a legible, journalled file manager
-Exec=fylz
+Comment=Browse, copy, preview and pack your files
+Exec=fylz %u
 Icon=io.github.mbaliga.Fylz
 Terminal=false
 Categories=System;FileTools;FileManager;Qt;
-Keywords=files;folders;archive;zip;
+Keywords=files;folders;archive;zip;explorer;
+MimeType=inode/directory;application/zip;application/x-7z-compressed;application/vnd.rar;application/x-tar;application/x-compressed-tar;application/x-xz-compressed-tar;application/x-bzip-compressed-tar;application/x-zstd-compressed-tar;application/gzip;
 StartupNotify=true
+StartupWMClass=fylz

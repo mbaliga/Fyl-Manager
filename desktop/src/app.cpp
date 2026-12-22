@@ -5,6 +5,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
+#include <QFileOpenEvent>
 #include <QFutureWatcher>
 #include <QGuiApplication>
 #include <QLocale>
@@ -67,6 +68,7 @@ App::App(QObject *parent)
 {
     updateDark();
     updatePlaces();
+    QCoreApplication::instance()->installEventFilter(this);
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &App::clipboardChanged);
     // A stick is plugged in rarely enough, and asking is cheap enough, to simply look.
     auto *look = new QTimer(this);
@@ -79,6 +81,18 @@ App::App(QObject *parent)
 #endif
 }
 
+bool App::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::FileOpen) {
+        const QString path = static_cast<QFileOpenEvent *>(event)->file();
+        if (!path.isEmpty()) {
+            emit openRequested(clean(path));
+            return true;
+        }
+    }
+    return QObject::eventFilter(watched, event);
+}
+
 QString App::platform() const
 {
 #if defined(Q_OS_WIN)
@@ -86,10 +100,8 @@ QString App::platform() const
 #elif defined(Q_OS_MACOS)
     return QStringLiteral("macos");
 #else
-    static const bool touch = qEnvironmentVariableIsSet("FYLZ_UBUNTU_TOUCH")
-        || (qEnvironmentVariableIsSet("GRID_UNIT_PX") && QFile::exists(QStringLiteral("/etc/ubuntu-touch-session")))
-        || QFile::exists(QStringLiteral("/usr/share/ubuntu-touch-session"))
-        || QFile::exists(QStringLiteral("/etc/system-image"));
+    // Lomiri, the shell of Ubuntu Touch, gives every app its grid unit.
+    static const bool touch = qEnvironmentVariableIsSet("GRID_UNIT_PX");
     return touch ? QStringLiteral("ubuntu-touch") : QStringLiteral("linux");
 #endif
 }

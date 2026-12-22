@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QQmlContext>
+#include <QUrl>
 
 #include "app.h"
 #include "core.h"

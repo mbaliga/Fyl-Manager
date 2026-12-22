@@ -1,15 +1,10 @@
 #!/usr/bin/env bash
-# Static checks of the Linux desktop metadata (no build, no Qt). Needs desktop-file-utils and
-# appstream (apt). Run from anywhere.
+# Checks the desktop entry and the store metadata. Needs desktop-file-utils and appstream.
 set -euo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APPID="io.github.mbaliga.Fylz"
-desktop-file-validate "$HERE/$APPID.desktop"
-# --no-net: never touch the network (the project's no-phoning-home rule applies to tooling too).
-appstreamcli validate --no-net "$HERE/$APPID.metainfo.xml"
-python3 -I - "$HERE/$APPID.svg" <<'PY'
-import sys, xml.dom.minidom
-xml.dom.minidom.parse(sys.argv[1])
-PY
-bash -n "$HERE/packaging/build-deb.sh" "$HERE/packaging/build-appimage.sh"
-echo "linux metadata OK"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+desktop-file-validate "$here/io.github.mbaliga.Fylz.desktop"
+appstreamcli validate --no-net "$here/io.github.mbaliga.Fylz.metainfo.xml"
+version="$(sed -n 's/^project(fylz VERSION \([0-9.]*\).*/\1/p' "$here/../desktop/CMakeLists.txt")"
+grep -q "release version=\"$version\"" "$here/io.github.mbaliga.Fylz.metainfo.xml" \
+    || { echo "the metainfo has no release $version" >&2; exit 1; }
+echo "metadata of $version is in order"

@@ -144,7 +144,7 @@ fn main() {
             ("LZ4_BUILD_CLI", "OFF"),
         ],
     );
-    let lz4 = Library::find(&lz4_prefix, &["lz4"]);
+    let lz4 = Library::find(&lz4_prefix, &["lz4", "lz4_static", "liblz4_static"]);
 
     let zstd_prefix = build(
         &target,
@@ -173,7 +173,7 @@ fn main() {
             ("ZLIB_INSTALL", "ON"),
         ],
     );
-    let zlib = Library::find(&zlib_prefix, &["z", "zs", "zlibstatic"]);
+    let zlib = Library::find(&zlib_prefix, &["z", "zs", "zlibstatic", "zlib"]);
 
     let bzip2_source = third_party.join("bzip2");
     let bzip2 = Library::find(&build_bzip2(&bzip2_source), &["bz2"]);
@@ -196,7 +196,7 @@ fn main() {
             ("BUILD_TESTING", "OFF"),
         ],
     );
-    let xz = Library::find(&xz_prefix, &["lzma"]);
+    let xz = Library::find(&xz_prefix, &["lzma", "liblzma"]);
 
     let linux = target.contains("linux");
     let mut cfg = cmake::Config::new(third_party.join("libarchive"));

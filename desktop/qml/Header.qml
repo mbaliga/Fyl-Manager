@@ -7,7 +7,7 @@ Item {
     id: header
 
     property bool searching: false
-    readonly property alias searchField: search
+    property alias searchField: search
 
     signal menuWanted(real x, real y)
 
@@ -103,7 +103,6 @@ Item {
                         Rectangle {
                             width: words.implicitWidth + 12 * Theme.dp
                             height: 24 * Theme.dp
-                            x: -6 * Theme.dp
                             radius: height / 2
                             anchors.verticalCenter: parent.verticalCenter
                             color: area.pressed ? Theme.press : area.containsMouse && !step.last ? Theme.hover : "transparent"

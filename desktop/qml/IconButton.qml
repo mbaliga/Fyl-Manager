@@ -10,6 +10,7 @@ Item {
     property string label
     property color color: Theme.ink
     property bool on: false
+    property bool tipAbove: false
     signal clicked()
 
     width: 40 * Theme.dp
@@ -48,6 +49,7 @@ Item {
 
     Tip {
         text: button.label
+        above: button.tipAbove
         shown: area.containsMouse && !area.pressed && button.label !== ""
     }
 }

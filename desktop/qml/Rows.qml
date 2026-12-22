@@ -8,7 +8,7 @@ Item {
     id: view
 
     readonly property bool tiles: win.view === "grid"
-    readonly property Item current: tiles ? grid : list
+    readonly property Flickable current: tiles ? grid : list
     property int at: -1
 
     signal activated(int row)
@@ -218,7 +218,7 @@ Item {
                 text: file_folder ? "" : fylz.size(file_size)
             }
 
-            RowMouse { id: area; view: view; row: index }
+            RowMouse { id: area; owner: view; row: index }
         }
     }
 
@@ -276,7 +276,7 @@ Item {
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 maximumLineCount: 2
             }
-            RowMouse { id: tileArea; view: view; row: index }
+            RowMouse { id: tileArea; owner: view; row: index }
         }
     }
 
