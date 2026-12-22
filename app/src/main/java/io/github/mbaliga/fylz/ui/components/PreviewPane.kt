@@ -50,6 +50,7 @@ fun PreviewPane(
     entry: FileEntry?,
     textContent: String?,
     textTruncated: Boolean,
+    textEncodingOk: Boolean = true,
     loading: Boolean,
     editorValue: String,
     onEditorValueChange: (String) -> Unit,
@@ -76,6 +77,16 @@ fun PreviewPane(
         val descriptor = remember(entry.name, entry.mimeType, entry.kind) {
             FileFormatRegistry.describe(entry.name, entry.mimeType, entry.kind)
         }
+        // A text file is editable only when it was read whole (not capped at 512 KiB) and decoded as
+        // valid UTF-8. Otherwise a save would not reproduce the file, so editing is refused with a
+        // visible reason rather than silently corrupting it.
+        val editBlockedReason = when {
+            !FileType.isEditable(entry.kind) || loading -> null
+            textTruncated -> "Too large to edit here (over 512 KiB)."
+            !textEncodingOk -> "Not valid UTF-8 text, so it can't be edited here."
+            else -> null
+        }
+        val canEdit = FileType.isEditable(entry.kind) && !loading && editBlockedReason == null
         // Pictures and video fill the card; everything else sits below the card's title strip.
         val bleed = embedded && (
             descriptor.family == PreviewFamily.IMAGE || descriptor.family == PreviewFamily.VIDEO ||
@@ -95,7 +106,7 @@ fun PreviewPane(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (FileType.isEditable(entry.kind)) {
+                if (canEdit) {
                     FilledTonalButton(onClick = { editingLocal = !editingLocal }) {
                         Icon(Icons.Outlined.Edit, contentDescription = null)
                         Text(if (editing) "Preview" else "Edit", Modifier.padding(start = 6.dp))
@@ -106,16 +117,31 @@ fun PreviewPane(
                             Text("Save", Modifier.padding(start = 6.dp))
                         }
                     }
+                } else if (editBlockedReason != null) {
+                    Text(
+                        editBlockedReason,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 ExternalOpenButton(entry)
             }
             if (!embedded) HorizontalDivider()
+            // The card has no header here, so it says in the body why there is no Edit button.
+            if (embedded && editBlockedReason != null) {
+                Text(
+                    editBlockedReason,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
 
             when {
                 loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-                editing && FileType.isEditable(entry.kind) -> OutlinedTextField(
+                editing && canEdit -> OutlinedTextField(
                     value = editorValue,
                     onValueChange = onEditorValueChange,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),

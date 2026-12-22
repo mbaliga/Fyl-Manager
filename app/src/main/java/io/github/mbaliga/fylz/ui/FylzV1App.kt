@@ -120,6 +120,7 @@ import io.github.mbaliga.fylz.browse.SortSpec
 import io.github.mbaliga.fylz.browse.sortEntries
 import io.github.mbaliga.fylz.data.ArchiveService
 import io.github.mbaliga.fylz.data.DocumentRepository
+import io.github.mbaliga.fylz.data.SaveResult
 import io.github.mbaliga.fylz.library.LibraryStore
 import io.github.mbaliga.fylz.library.SavedSearch
 import io.github.mbaliga.fylz.model.AccentPreset
@@ -355,8 +356,12 @@ private fun FylzV1Workspace(
     var previewMode by remember { mutableStateOf(PreviewMode.DOCKED) }
     var previewText by remember { mutableStateOf<String?>(null) }
     var previewTruncated by remember { mutableStateOf(false) }
+    var previewEncodingOk by remember { mutableStateOf(true) }
+    var previewHasBom by remember { mutableStateOf(false) }
     var editorValue by remember { mutableStateOf("") }
     var previewLoading by remember { mutableStateOf(false) }
+    // What to do once the user agrees to throw away unsaved text; null when nothing is being asked.
+    var discardEdits by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingDestinationAction by remember { mutableStateOf<PendingDestinationAction?>(null) }
     var pendingArchiveUri by remember { mutableStateOf<Uri?>(null) }
     var createDialog by remember { mutableStateOf<String?>(null) }
@@ -782,8 +787,13 @@ private fun FylzV1Workspace(
 
     LaunchedEffect(activeTab?.current?.uri, refreshKey, legacyBinNames) {
         clearSelection()
-        focusedEntry = null
-        previewText = null
+        // A copy finishing in the background refreshes the folder; that must not close an editor
+        // with unsaved text in it.
+        val unsaved = previewText?.let { it != editorValue } == true && previewEncodingOk && !previewTruncated
+        if (!unsaved) {
+            focusedEntry = null
+            previewText = null
+        }
         if (activeTab == null) {
             entries = emptyList()
             return@LaunchedEffect
@@ -802,6 +812,8 @@ private fun FylzV1Workspace(
     LaunchedEffect(focusedEntry?.uri) {
         previewText = null
         previewTruncated = false
+        previewEncodingOk = true
+        previewHasBom = false
         editorValue = ""
         val entry = focusedEntry ?: return@LaunchedEffect
         if (!FileType.isTextPreviewable(entry.kind)) return@LaunchedEffect
@@ -810,9 +822,15 @@ private fun FylzV1Workspace(
             .onSuccess {
                 previewText = it.value
                 previewTruncated = it.truncated
+                previewEncodingOk = it.encodingOk
+                previewHasBom = it.hasBom
                 editorValue = it.value
             }
-            .onFailure { previewText = it.message ?: "Unable to preview" }
+            .onFailure {
+                previewText = it.message ?: "Unable to preview"
+                // What is on screen is an error message, not the file: it must never be saved back.
+                previewEncodingOk = false
+            }
         previewLoading = false
     }
 
@@ -824,6 +842,32 @@ private fun FylzV1Workspace(
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
             )
         }.onFailure { toast("No app can open this file") }
+    }
+
+    // Text typed into the editor that is not in the file yet.
+    val editorDirty = focusedEntry?.let { FileType.isEditable(it.kind) } == true &&
+        !previewLoading && !previewTruncated && previewEncodingOk &&
+        previewText != null && editorValue != previewText
+
+    /** Runs [action] at once, or after the user agrees to lose the text they have not saved. */
+    fun leavingEditor(action: () -> Unit) {
+        if (editorDirty) discardEdits = action else action()
+    }
+
+    /** Saves the editor's text. [onSaved] runs only once the write has been read back and verified. */
+    fun saveEditorText(onSaved: () -> Unit = {}) {
+        val entry = focusedEntry ?: return
+        val text = editorValue
+        scope.launch {
+            when (val result = repository.writeText(entry.uri, text, hasBom = previewHasBom)) {
+                is SaveResult.Success -> {
+                    if (focusedEntry?.uri == entry.uri) previewText = text
+                    toast("Saved")
+                    onSaved()
+                }
+                is SaveResult.Failed -> toast(result.message)
+            }
+        }
     }
 
     // Opening a folder goes into it; opening a file hands it to the app that handles it. It no
@@ -855,9 +899,9 @@ private fun FylzV1Workspace(
 
     fun onItemGesture(entry: FileEntry, gesture: ItemGesture) {
         when (TapPolicy.actionFor(gesture, selecting, tapToPreview, entry.isDirectory)) {
-            ItemAction.OPEN -> openEntry(entry)
-            ItemAction.QUICK_PREVIEW -> peek(entry, select = false)
-            ItemAction.PREVIEW_AND_SELECT -> peek(entry, select = true)
+            ItemAction.OPEN -> if (entry.isDirectory) leavingEditor { openEntry(entry) } else openEntry(entry)
+            ItemAction.QUICK_PREVIEW -> leavingEditor { peek(entry, select = false) }
+            ItemAction.PREVIEW_AND_SELECT -> leavingEditor { peek(entry, select = true) }
             ItemAction.TOGGLE_SELECT -> toggleSelected(entry)
             ItemAction.BEGIN_SELECTION -> {
                 selecting = true
@@ -1544,18 +1588,11 @@ private fun FylzV1Workspace(
                             entry = focusedEntry,
                             textContent = previewText,
                             textTruncated = previewTruncated,
+                            textEncodingOk = previewEncodingOk,
                             loading = previewLoading,
                             editorValue = editorValue,
                             onEditorValueChange = { editorValue = it },
-                            onSave = {
-                                focusedEntry?.let { entry ->
-                                    scope.launch {
-                                        runCatching { repository.writeText(entry.uri, editorValue) }
-                                            .onSuccess { previewText = editorValue; toast("Saved") }
-                                            .onFailure { toast(it.message ?: "Unable to save") }
-                                    }
-                                }
-                            },
+                            onSave = { saveEditorText() },
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                         )
                         }
@@ -1576,20 +1613,15 @@ private fun FylzV1Workspace(
                 QuickPreviewCard(
                     entry = entry,
                     selected = entry.uri in selectedUris,
-                    editable = io.github.mbaliga.fylz.util.FileType.isEditable(entry.kind),
+                    // Only what was read whole and decoded cleanly can be saved without losing data.
+                    editable = FileType.isEditable(entry.kind) && !previewLoading && !previewTruncated && previewEncodingOk,
                     editing = editingPreview,
                     isFolder = entry.isDirectory,
                     onToggleEdit = { editingPreview = !editingPreview },
-                    onSave = {
-                        scope.launch {
-                            runCatching { repository.writeText(entry.uri, editorValue) }
-                                .onSuccess { previewText = editorValue; toast("Saved") }
-                                .onFailure { toast(it.message ?: "Unable to save") }
-                        }
-                    },
+                    onSave = { saveEditorText() },
                     onOpen = { if (entry.isDirectory) { focusedEntry = null; openEntry(entry) } else openExternal(entry) },
                     onToggleSelect = { selecting = true; toggleSelected(entry) },
-                    onClose = { focusedEntry = null },
+                    onClose = { leavingEditor { focusedEntry = null } },
                 ) {
                     if (entry.isDirectory) {
                         FolderPreviewBody(entry, folderChildrenLoader, onPreview = { peek(it, select = false) })
@@ -1598,12 +1630,11 @@ private fun FylzV1Workspace(
                             entry = entry,
                             textContent = previewText,
                             textTruncated = previewTruncated,
+                            textEncodingOk = previewEncodingOk,
                             loading = previewLoading,
                             editorValue = editorValue,
                             onEditorValueChange = { editorValue = it },
-                            onSave = {
-                                scope.launch { repository.writeText(entry.uri, editorValue) }
-                            },
+                            onSave = { saveEditorText() },
                             modifier = Modifier.fillMaxSize(),
                             embedded = true,
                             editing = editingPreview,
@@ -1696,6 +1727,18 @@ private fun FylzV1Workspace(
                     }
                 }
             },
+        )
+    }
+
+    discardEdits?.let { proceed ->
+        AlertDialog(
+            onDismissRequest = { discardEdits = null },
+            title = { Text("Discard your changes?") },
+            text = { Text("${focusedEntry?.name.orEmpty()} has changes that are not saved.") },
+            confirmButton = {
+                TextButton(onClick = { discardEdits = null; proceed() }) { Text("Discard") }
+            },
+            dismissButton = { TextButton(onClick = { discardEdits = null }) { Text("Keep editing") } },
         )
     }
 
