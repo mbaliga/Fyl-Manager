@@ -323,6 +323,12 @@ QString App::size(double bytes) const
                                        QLocale::DataSizeTraditionalFormat);
 }
 
+// Without the seconds that some locales put into their short form.
+static QString clock(const QLocale &locale, const QTime &time)
+{
+    return locale.toString(time, locale.timeFormat(QLocale::ShortFormat).remove(QLatin1String(":ss")));
+}
+
 QString App::date(double seconds) const
 {
     if (seconds <= 0)
@@ -331,7 +337,7 @@ QString App::date(double seconds) const
     const QDate today = QDate::currentDate();
     const QLocale locale;
     if (when.date() == today)
-        return locale.toString(when.time(), QLocale::ShortFormat);
+        return clock(locale, when.time());
     if (when.date() == today.addDays(-1))
         return tr("Yesterday");
     if (when.date().year() == today.year())
@@ -346,7 +352,7 @@ QString App::longDate(double seconds) const
     const QDateTime when = QDateTime::fromSecsSinceEpoch(qint64(seconds));
     const QLocale locale;
     return locale.toString(when.date(), QStringLiteral("d MMMM yyyy")) + QStringLiteral(", ")
-        + locale.toString(when.time(), QLocale::ShortFormat);
+        + clock(locale, when.time());
 }
 
 QString App::parentOf(const QString &path) const

@@ -14,7 +14,6 @@ pub mod dir;
 pub mod error;
 #[cfg(target_os = "ios")]
 mod ios_no_subprocess;
-#[cfg(unix)]
 mod locale;
 pub mod names;
 pub mod pathtext;

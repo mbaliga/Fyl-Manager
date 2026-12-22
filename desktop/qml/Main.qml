@@ -646,9 +646,8 @@ Window {
                 lead: win.carried.cut ? win.count(win.carried.paths.length, qsTr("1 to move"), qsTr("%1 to move"))
                                       : win.count(win.carried.paths.length, qsTr("1 copied"), qsTr("%1 copied"))
                 onDismissed: { win.carried = { paths: [], cut: false }; win.focusRows() }
-                actions: [{ glyph: "check", label: win.carried.cut ? qsTr("Move here") : qsTr("Copy here"), action: function() {
-                    win.bring(win.carried.paths, win.carried.cut, win.place.path)
-                } }]
+                say: win.carried.cut ? qsTr("Move here") : qsTr("Copy here")
+                onSaid: win.bring(win.carried.paths, win.carried.cut, win.place.path)
             }
 
             Toast {

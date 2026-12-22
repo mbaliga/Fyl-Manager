@@ -9,6 +9,9 @@ Rectangle {
 
     // {glyph, label, action, when}
     property var actions: []
+    // One more in words, when a glyph alone would not say it.
+    property string say
+    signal said()
     property string lead
     property bool shown: false
     signal dismissed()
@@ -68,6 +71,13 @@ Rectangle {
                 label: entry.label || ""
                 onClicked: entry.action()
             }
+        }
+        Pill {
+            visible: bar.say !== ""
+            text: bar.say
+            primary: true
+            anchors.verticalCenter: parent.verticalCenter
+            onClicked: bar.said()
         }
     }
 }

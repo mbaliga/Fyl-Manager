@@ -30,6 +30,7 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
+    QString path() const { return m_location.value(QStringLiteral("path")).toString(); }
     int count() const { return int(m_rows.size()); }
     bool loading() const { return m_loading; }
     QVariantMap error() const { return m_error; }

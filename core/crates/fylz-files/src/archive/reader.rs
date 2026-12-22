@@ -24,7 +24,6 @@ pub struct Reader {
     /// `notes.txt` for `notes.txt.gz`: the one entry of a compressed single file has no name.
     single: Option<String>,
     current_encrypted: bool,
-    #[cfg(unix)]
     _locale: Option<crate::locale::Utf8Locale>,
 }
 
@@ -49,7 +48,6 @@ impl Reader {
     }
 
     fn open_as(path: &Path, password: Option<&str>, raw_format: bool) -> Result<Self> {
-        #[cfg(unix)]
         let locale = crate::locale::Utf8Locale::enter();
         // SAFETY: returns a new handle or null, checked next.
         let raw = unsafe { sys::archive_read_new() };
@@ -60,7 +58,6 @@ impl Reader {
             raw,
             single: raw_format.then(|| single_name(path)),
             current_encrypted: false,
-            #[cfg(unix)]
             _locale: locale,
         };
         // Named one by one rather than "all": "all" adds filters that start other programs, and
@@ -98,6 +95,14 @@ impl Reader {
                 ] {
                     enable(raw);
                 }
+                // Unmarked names come out as DOS ones then, which `rename_from_dos` can undo.
+                #[cfg(windows)]
+                sys::archive_read_set_format_option(
+                    raw,
+                    c"zip".as_ptr(),
+                    c"hdrcharset".as_ptr(),
+                    c"CP437".as_ptr(),
+                );
             }
             if let Some(password) = password.filter(|p| !p.is_empty()) {
                 let password = CString::new(password)
@@ -168,6 +173,16 @@ impl Reader {
         };
         let stored = match &self.single {
             Some(single) => single.clone(),
+            #[cfg(windows)]
+            None => {
+                let stored = wide(sys::archive_entry_pathname_w(raw)).unwrap_or_default();
+                if zip {
+                    rename_from_dos(stored)
+                } else {
+                    stored
+                }
+            }
+            #[cfg(not(windows))]
             None => name(
                 sys::archive_entry_pathname_utf8(raw),
                 sys::archive_entry_pathname(raw),
@@ -278,6 +293,43 @@ unsafe fn text(ptr: *const c_char) -> Option<String> {
     CStr::from_ptr(ptr).to_str().ok().map(str::to_string)
 }
 
+/// SAFETY: `ptr` is null or a NUL-terminated string that lives for the call.
+#[cfg(windows)]
+unsafe fn wide(ptr: *const u16) -> Option<String> {
+    if ptr.is_null() {
+        return None;
+    }
+    let len = (0..).take_while(|&i| *ptr.add(i) != 0).count();
+    Some(String::from_utf16_lossy(std::slice::from_raw_parts(
+        ptr, len,
+    )))
+}
+
+/// Many programs store UTF-8 names in a ZIP without the mark that says so, and such a name was read
+/// as a DOS one. When its DOS bytes are valid UTF-8 that is what they were.
+#[cfg(any(windows, test))]
+fn rename_from_dos(name: String) -> String {
+    if name.is_ascii() {
+        return name;
+    }
+    let bytes: Option<Vec<u8>> = name
+        .chars()
+        .map(|c| match c {
+            '\0'..='\x7f' => Some(c as u8),
+            _ => CP437
+                .chars()
+                .position(|known| known == c)
+                .map(|at| at as u8 + 0x80),
+        })
+        .collect();
+    bytes
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .unwrap_or(name)
+}
+
+/// The upper half of the DOS character set.
+const CP437: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
+
 /// A name libarchive could not turn into UTF-8. In a ZIP that is the DOS character set; anywhere
 /// else the bytes are kept as they are.
 /// SAFETY: as [text].
@@ -299,11 +351,10 @@ unsafe fn undecoded(ptr: *const c_char, zip: bool) -> Option<String> {
 }
 
 fn cp437(byte: u8) -> char {
-    const HIGH: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
     if byte < 0x80 {
         byte as char
     } else {
-        HIGH.chars().nth(usize::from(byte) - 0x80).unwrap_or('_')
+        CP437.chars().nth(usize::from(byte) - 0x80).unwrap_or('_')
     }
 }
 
@@ -316,4 +367,20 @@ fn single_name(archive: &Path) -> String {
         }
     }
     format!("{name} (extracted)")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_read_as_dos_is_put_right() {
+        let as_dos = |bytes: &[u8]| -> String { bytes.iter().map(|b| cp437(*b)).collect() };
+        let unmarked = "caf\u{e9} \u{0928}.txt";
+        assert_eq!(rename_from_dos(as_dos(unmarked.as_bytes())), unmarked);
+        // Real DOS names, marked UTF-8 ones and names no DOS could write stay.
+        for name in ["caf\u{e9}.txt", "plain.txt", "\u{0928}\u{0940}.txt"] {
+            assert_eq!(rename_from_dos(name.to_string()), name);
+        }
+    }
 }

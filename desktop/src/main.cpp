@@ -1,4 +1,4 @@
-#include <QElapsedTimer>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QTimer>
@@ -12,12 +12,12 @@ namespace {
 
 // `fylz --check folder`: opens the real window, waits for the folder's rows and leaves. What the
 // packages are tried with after they are installed.
-int check(QGuiApplication &app, Shell &shell, bool folderGiven)
+int check(QGuiApplication &app, Shell &shell, const QString &path)
 {
-    // Home opens first, then the folder that was given.
-    int left = folderGiven ? 2 : 1;
-    QObject::connect(&shell.folder(), &FolderModel::opened, &app, [&shell, &left] {
-        if (--left != 0)
+    // Home opens first, or is passed over when the folder that was given comes quickly.
+    const QString wanted = path.isEmpty() ? QString() : QFileInfo(path).absoluteFilePath();
+    QObject::connect(&shell.folder(), &FolderModel::opened, &app, [&shell, wanted] {
+        if (!wanted.isEmpty() && shell.folder().path() != wanted)
             return;
         std::printf("Fylz %s: %d rows\n", FYLZ_VERSION, shell.folder().count());
         std::fflush(stdout);
@@ -46,5 +46,5 @@ int main(int argc, char *argv[])
     Shell shell;
     if (!shell.open(path))
         return 1;
-    return checking ? check(app, shell, !path.isEmpty()) : app.exec();
+    return checking ? check(app, shell, path) : app.exec();
 }

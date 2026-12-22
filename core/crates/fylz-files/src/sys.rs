@@ -66,6 +66,13 @@ extern "C" {
     pub fn archive_read_support_format_raw(a: *mut Archive) -> c_int;
     pub fn archive_read_support_format_tar(a: *mut Archive) -> c_int;
     pub fn archive_read_support_format_zip(a: *mut Archive) -> c_int;
+    #[cfg(windows)]
+    pub fn archive_read_set_format_option(
+        a: *mut Archive,
+        format: *const c_char,
+        option: *const c_char,
+        value: *const c_char,
+    ) -> c_int;
     pub fn archive_read_add_passphrase(a: *mut Archive, passphrase: *const c_char) -> c_int;
     #[cfg(not(windows))]
     pub fn archive_read_open_filename(
@@ -96,6 +103,8 @@ extern "C" {
     pub fn archive_entry_symlink_utf8(e: *mut Entry) -> *const c_char;
     pub fn archive_entry_hardlink(e: *mut Entry) -> *const c_char;
     pub fn archive_entry_hardlink_utf8(e: *mut Entry) -> *const c_char;
+    #[cfg(windows)]
+    pub fn archive_entry_pathname_w(e: *mut Entry) -> *const u16;
     pub fn archive_entry_size(e: *mut Entry) -> i64;
     pub fn archive_entry_size_is_set(e: *mut Entry) -> c_int;
     pub fn archive_entry_filetype(e: *mut Entry) -> Mode;
@@ -105,6 +114,9 @@ extern "C" {
     pub fn archive_entry_is_encrypted(e: *mut Entry) -> c_int;
     #[cfg(unix)]
     pub fn archive_entry_set_pathname(e: *mut Entry, name: *const c_char);
+    #[cfg(windows)]
+    pub fn archive_entry_copy_pathname_w(e: *mut Entry, name: *const u16);
+    #[cfg(not(windows))]
     pub fn archive_entry_set_pathname_utf8(e: *mut Entry, name: *const c_char);
     #[cfg(unix)]
     pub fn archive_entry_set_symlink(e: *mut Entry, target: *const c_char);

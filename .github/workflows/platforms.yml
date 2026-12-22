@@ -25,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: platforms-${{ github.ref }}
+  group: platforms-${{ github.ref }}-b
   cancel-in-progress: true
 
 env:
@@ -184,6 +184,7 @@ jobs:
           echo "$prefix/bin" >> "$GITHUB_PATH"
       - name: Build
         id: build
+        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
         shell: bash
         run: |
           cmake -S desktop -B build -A x64 -DFYLZ_QT=6 -DFYLZ_TESTS=ON -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
@@ -204,7 +205,14 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force app, dist | Out-Null
           Copy-Item build/Release/fylz.exe app/
-          windeployqt --release --qmldir desktop/qml --no-translations app/fylz.exe
+          windeployqt --release --no-compiler-runtime --qmldir desktop/qml --no-translations app/fylz.exe
+          # The Visual C++ runtime beside the program: a new PC does not have it, this runner does.
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
+          Copy-Item "$($crt.FullName)\*.dll" app/
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            if (-not (Test-Path "app/$dll")) { "$dll is missing"; exit 1 }
+          }
           $version = (Select-String -Path desktop/CMakeLists.txt -Pattern '^project\(fylz VERSION ([0-9.]+)').Matches[0].Groups[1].Value
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$version" "/DSource=$PWD\app" "/DOut=$PWD\dist" desktop\windows\fylz.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }

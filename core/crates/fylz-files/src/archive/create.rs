@@ -119,7 +119,6 @@ struct Writer {
     raw: *mut sys::Archive,
     /// Boxed so that its address, which libarchive holds, does not move.
     sink: Box<Sink>,
-    #[cfg(unix)]
     _locale: Option<crate::locale::Utf8Locale>,
 }
 
@@ -154,7 +153,6 @@ unsafe extern "C" fn take(
 
 impl Writer {
     fn open(part: &Path, format: Format, password: Option<&str>) -> Result<Self> {
-        #[cfg(unix)]
         let locale = crate::locale::Utf8Locale::enter();
         let file = fs::OpenOptions::new()
             .write(true)
@@ -172,14 +170,18 @@ impl Writer {
                 file,
                 failure: None,
             }),
-            #[cfg(unix)]
             _locale: locale,
         };
         // SAFETY: a live handle that is not open yet; every string is NUL-terminated and copied by
         // libarchive; the sink outlives the handle (see `Drop`).
         unsafe {
             match format {
-                Format::Zip => writer.check(sys::archive_write_set_format_zip(raw))?,
+                Format::Zip => {
+                    writer.check(sys::archive_write_set_format_zip(raw))?;
+                    // Names are written as UTF-8 and marked so, whatever this computer speaks.
+                    #[cfg(windows)]
+                    writer.option(c"zip:hdrcharset=UTF-8")?;
+                }
                 _ => writer.check(sys::archive_write_set_format_pax_restricted(raw))?,
             }
             match format {
@@ -271,6 +273,7 @@ impl Writer {
         kind: Kind,
         metadata: &fs::Metadata,
     ) -> Result<()> {
+        #[cfg(unix)]
         let nul = |_| Error::new(Code::InvalidName, "a name contains a NUL");
         // SAFETY: `entry` is live; every string is NUL-terminated and copied.
         unsafe {
@@ -287,8 +290,12 @@ impl Writer {
             }
             #[cfg(not(unix))]
             {
-                let name = CString::new(name).map_err(nul)?;
-                sys::archive_entry_set_pathname_utf8(entry, name.as_ptr());
+                if name.contains('\0') {
+                    return Err(Error::new(Code::InvalidName, "a name contains a NUL"));
+                }
+                // The system's own form of a name, which libarchive turns into any other here.
+                let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+                sys::archive_entry_copy_pathname_w(entry, name.as_ptr());
             }
             let (kind_bits, size) = match kind {
                 Kind::Folder => (sys::TYPE_DIR, 0),

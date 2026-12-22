@@ -418,9 +418,9 @@ private slots:
         tap(withLabel(QStringLiteral("Copy")), 40);
         QTRY_COMPARE(rows().selectedCount(), 0);
         tap(withText(QStringLiteral("Work")), 40);
-        QTRY_VERIFY(withLabel(QStringLiteral("Copy here")));
+        QTRY_VERIFY(withText(QStringLiteral("Copy here")));
         shot(QStringLiteral("phone-carry"));
-        tap(withLabel(QStringLiteral("Copy here")), 40);
+        tap(withText(QStringLiteral("Copy here")), 40);
         QTRY_VERIFY(QFileInfo::exists(at(QStringLiteral("Work/budget 2026.csv"))));
         QTRY_VERIFY(QFileInfo::exists(at(QStringLiteral("Work/Reading list.txt"))));
         QMetaObject::invokeMethod(m_window, "openDrawer");
