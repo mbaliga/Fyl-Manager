@@ -82,7 +82,7 @@ export function Filters({ m, s, seeking }: { m: Manager; s: State; seeking: bool
 
 export function SearchBox({ m, s, close, autoFocus }: { m: Manager; s: State; close(): void; autoFocus?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (autoFocus) ref.current?.focus(); }, []);
+  useEffect(() => { if (autoFocus) { ref.current?.focus(); const box = ref.current?.closest(".fz-scroll"); if (box) box.scrollTop = 0; } }, []);
   return (
     <label class="fz-search">
       <Icon n="search" size={19} />
@@ -142,6 +142,9 @@ export function Browser({ m, s, top, onScroll }: { m: Manager; s: State; top?: C
     el.addEventListener("touchstart", start, { passive: true }); el.addEventListener("touchmove", move, { passive: false }); el.addEventListener("wheel", onWheel, { passive: false }); el.addEventListener("gesturestart", no);
     return () => { el.removeEventListener("touchstart", start); el.removeEventListener("touchmove", move); el.removeEventListener("wheel", onWheel); el.removeEventListener("gesturestart", no); };
   }, []);
+
+  // New results start at the top, not where the folder happened to be scrolled to.
+  useEffect(() => { if (s.query !== NO_QUERY) scroll.current!.scrollTop = 0; }, [s.query]);
 
   const at = (p: string | null) => items.findIndex((e) => e.path === p);
   const bring = (i: number) => {

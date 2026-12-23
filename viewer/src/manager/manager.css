@@ -66,6 +66,7 @@
 .fz-search { display: flex; align-items: center; gap: 10px; background: var(--fz-faint); border-radius: 22px; padding: 0 4px 0 14px; height: 44px; color: var(--fz-soft); width: min(420px, 100%); }
 .fz-search:focus-within { box-shadow: 0 0 0 2px var(--fz-accent); }
 .fz-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--fz-ink); font-size: 16px; outline: none; appearance: none; }
+.fz .fz-search input:focus-visible, .fz .fz-field :is(input, textarea):focus-visible { outline: none; }
 .fz-search input::-webkit-search-cancel-button { display: none; }
 .fz-search .fz-icon { width: 36px; height: 36px; }
 .fz-top .fz-search { margin-left: 6px; flex: 0 1 380px; }
@@ -235,6 +236,7 @@
 
 /* ---------------------------------------------------------------- widths */
 @media (max-width: 699px) {
+  [data-fylz="web"] .fv-toolbar { flex-wrap: nowrap; gap: 2px; } [data-fylz="web"] .fv-toolbar > .fv-muted, [data-fylz="web"] .fv-toolbar [data-testid="theme"] { display: none; } [data-fylz="web"] .fv-title { max-width: none; flex: 0 1 auto; min-width: 0; } [data-fylz="web"] .fv-toolbar select { max-width: 96px; } [data-fylz="web"] .fv-toolbar .fv-btn { flex: none; }
   .fz-top .fz-search, .fz-top .fz-ladder, .fz-top .fz-add, .fz-top [title="View and sort"], .fz-top [data-testid="home-btn"] { display: none; }
   .fz-line { min-height: 40px; }
   .fz.fz-in .fz-line { display: none; } .fz.fz-in .fz-top { padding-top: env(safe-area-inset-top); padding-bottom: 0; } .fz-in .fz-head { padding-top: 14px; }
