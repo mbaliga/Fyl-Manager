@@ -15,6 +15,9 @@ export function useThumb(vol: Volume, e: Entry): Thumb | undefined {
   return cachedThumb(vol, e) ?? (t?.k === k ? t.t : undefined);
 }
 
+/** The first lines of a text file on a sheet of paper. */
+export const Paper = ({ text }: { text: string }) => <span class="fz-paper"><span>{text}</span></span>;
+
 /** A file without a picture: a coloured page with its type and name, as in the Android app. */
 export const Sheet = ({ name }: { name: string }) => (
   <span class={`fz-page fz-k-${kindOfName(name)}`}><b>{(extOf(name) || "file").slice(0, 5)}</b><i>{name}</i></span>
@@ -22,7 +25,7 @@ export const Sheet = ({ name }: { name: string }) => (
 
 export function Card({ vol, e }: { vol: Volume; e: Entry }) {
   const t = useThumb(vol, e);
-  return t && "img" in t ? <img src={t.img} alt="" draggable={false} /> : t && "text" in t ? <span class="fz-paper">{t.text}</span> : <Sheet name={e.name} />;
+  return t && "img" in t ? <img src={t.img} alt="" draggable={false} /> : t && "text" in t ? <Paper text={t.text} /> : <Sheet name={e.name} />;
 }
 
 /**

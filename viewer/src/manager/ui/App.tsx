@@ -62,7 +62,8 @@ export function ManagerApp({ m, shown }: { m: Manager; shown: boolean }) {
   useEffect(() => {
     if (!shown) return;
     const key = (e: KeyboardEvent) => {
-      if (m.s.sheet || (e.target as HTMLElement).closest?.("input,textarea,select")) return;
+      if (m.s.sheet) { if (e.key === "Escape") { e.preventDefault(); m.closeSheet(); } return; }
+      if ((e.target as HTMLElement).closest?.("input,textarea,select")) return;
       const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
       if (((c && k === "f") || (!c && k === "/")) && m.here) { e.preventDefault(); const i = document.querySelector<HTMLInputElement>(".fz-top .fz-search input"); if (i?.offsetParent) i.focus(); else setSeek(true); }
       else if (c && k === "z") { e.preventDefault(); void m.undo(); }
@@ -82,7 +83,7 @@ export function ManagerApp({ m, shown }: { m: Manager; shown: boolean }) {
   if (!s.ready) return <div class="fz" data-testid="dropzone" />;
   const deep = seek || isQuery(s.query);
   return (
-    <div class={`fz ${s.sel.size ? "fz-has" : ""}`} data-testid="dropzone" data-ready={s.entries !== null} {...dropZone(m, () => m.target)}>
+    <div class={`fz ${s.sel.size ? "fz-has" : ""} ${seek && browsing ? "fz-seek" : ""}`} data-testid="dropzone" data-ready={s.entries !== null} {...dropZone(m, () => m.target)}>
       <FolderDefs />
       <header class="fz-top">
         <Tabs m={m} s={s} />

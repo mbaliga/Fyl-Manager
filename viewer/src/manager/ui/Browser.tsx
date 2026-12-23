@@ -8,7 +8,7 @@ import { NO_QUERY, type Big, type When } from "../search";
 import { refKey, sorted, STOPS, type Manager, type State } from "../state";
 import { baseOf, isInside, join, parentOf } from "../vfs/paths";
 import type { Entry, Volume } from "../vfs/volume";
-import { FolderIcon, Sheet, useThumb } from "./Folder";
+import { FolderIcon, Paper, Sheet, useThumb } from "./Folder";
 import { Icon } from "./icons";
 
 const DAY = 864e5;
@@ -231,8 +231,8 @@ interface ItemProps {
 export function Pic({ vol, e, tick, big }: { vol: Volume; e: Entry; tick: number; big?: boolean }) {
   const t = useThumb(vol, e);
   if (e.dir) return <FolderIcon vol={vol} path={e.path} tick={tick} frosted={big} />;
-  return t && "img" in t ? <span class="fz-pic" style={{ aspectRatio: `${t.w} / ${t.h}` }}><img src={t.img} alt="" draggable={false} />{t.play && <span class="fz-play"><Icon n="play" size={18} /></span>}</span>
-    : t && "text" in t ? <span class="fz-paper">{t.text}</span> : <Sheet name={e.name} />;
+  return t && "img" in t ? <span class={`fz-pic ${t.w / t.h > 1.11 ? "fz-broad" : ""}`} style={{ aspectRatio: `${t.w} / ${t.h}` }}><img src={t.img} alt="" draggable={false} />{t.play && <span class="fz-play"><Icon n="play" size={18} /></span>}</span>
+    : t && "text" in t ? <Paper text={t.text} /> : <Sheet name={e.name} />;
 }
 function Item({ id, m, vol, e, tick, list, stop, on, picking, focus, note, where, style, activate, toggle, menu, drag }: ItemProps) {
   const [mouse, setMouse] = useState(false), hold = useRef({ t: 0, x: 0, y: 0, fired: false });

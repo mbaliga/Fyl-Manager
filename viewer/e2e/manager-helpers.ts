@@ -9,8 +9,9 @@ export const names = (page: Page) => page.locator(".fz-item").evaluateAll((l) =>
 
 /** Starts Fylz and waits for the file manager. */
 export async function start(page: Page) {
+  page.on("console", (m) => { if (m.type() === "warning" && m.text().includes("[fylz]")) console.log(m.text()); });
   await page.goto("/");
-  await expect(page.locator('.fz[data-ready="true"]')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".fz[data-ready=\"true\"]")).toBeVisible({ timeout: 30_000 });
 }
 export async function openShelf(page: Page) {
   const home = page.getByTestId("home");

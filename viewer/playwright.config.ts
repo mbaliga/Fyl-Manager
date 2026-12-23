@@ -9,7 +9,7 @@ export default defineConfig({
   retries: 0,
   workers: 2,
   reporter: [["list"]],
-  use: { baseURL: "http://localhost:4173", trace: "off" },
+  use: { baseURL: "http://localhost:4173", trace: "off", actionTimeout: 15_000 },
   webServer: {
     command: "npm run preview",
     url: "http://localhost:4173",

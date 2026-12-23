@@ -1,4 +1,4 @@
-import { kv } from "./store";
+import { kv, within } from "./store";
 import type { DHandle } from "./vfs/handles";
 import { MemDir } from "./vfs/mem";
 import { cleanName, freeName, join } from "./vfs/paths";
@@ -21,19 +21,18 @@ class Dates implements MtimeStore {
 const SHELF_DIR = "fylz-shelf";
 
 /** The shelf: a private folder of this browser, or memory when the browser gives none. */
-export async function openShelf(): Promise<Volume> {
+export async function openShelf(): Promise<{ vol: Volume; stuck: boolean }> {
   const dates = new Dates();
   await dates.load();
   try {
-    const root = (await navigator.storage.getDirectory()) as unknown as DHandle;
+    const root = (await within(navigator.storage.getDirectory(), 6000, "private storage")) as unknown as DHandle;
     const v = new Volume("shelf", "Shelf", "shelf", await root.getDirectoryHandle(SHELF_DIR, { create: true }), dates, SHELF_DIR);
     // Some private windows hand out a folder that then refuses files, so try one.
     const t = `.try-${Math.random().toString(36).slice(2)}`;
-    await v.write(t, new Blob(["ok"]));
-    await v.removeFile(t);
-    return v;
-  } catch {
-    return new Volume("shelf", "Shelf", "memory", new MemDir("Shelf"));
+    await within(v.write(t, new Blob(["ok"])).then(() => v.removeFile(t)), 6000, "writing to private storage");
+    return { vol: v, stuck: false };
+  } catch (e) {
+    return { vol: new Volume("shelf", "Shelf", "memory", new MemDir("Shelf")), stuck: (e as Error).name === "TimeoutError" };
   }
 }
 

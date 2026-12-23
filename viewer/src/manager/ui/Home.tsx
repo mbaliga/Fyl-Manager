@@ -69,6 +69,7 @@ export function Home({ m, s }: { m: Manager; s: State }) {
   );
   return (
     <div class="fz-scroll fz-home" data-testid="home" {...dropZone(m, () => m.target)}>
+      <div class="fz-over-top">
       <section class="fz-places" aria-label="Places">
         {s.places.map((p) => <PlaceTile key={p.id} m={m} s={s} p={p} />)}
         {canOpenFolders() && <button class="fz-place fz-new" data-testid="open-folder" onClick={() => void m.addFolder()}><span class="fz-ghost"><Icon n="add" size={26} /></span><b>Open a folder</b><i> </i></button>}
@@ -81,6 +82,7 @@ export function Home({ m, s }: { m: Manager; s: State }) {
           </button>
         ))}
       </section>}
+      </div>
       {recent.length > 0 && <section class="fz-recent">
         <h2>Recent</h2>
         <div>{recent.map(({ vol, e }) => (
@@ -91,7 +93,7 @@ export function Home({ m, s }: { m: Manager; s: State }) {
       </section>}
       <footer class="fz-foot">
         {s.bin.length > 0 && <button onClick={() => m.go({ vol: "bin", path: "" })}><Icon n="bin" />Recycle bin<i>{s.bin.length.toLocaleString()}</i></button>}
-        <button onClick={() => m.open({ t: "about" })}><Icon n="info" />{s.usage ? `${formatBytes(s.usage.used)} kept here` : "About"}</button>
+        <button onClick={() => m.open({ t: "about" })}><Icon n="info" />{s.usage ? `${formatBytes(s.usage.used)} in this browser` : "About"}</button>
       </footer>
     </div>
   );

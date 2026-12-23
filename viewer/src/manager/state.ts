@@ -105,9 +105,10 @@ export class Manager {
   get selected(): Ref[] { return [...this.s.sel.values()]; }
 
   async start(): Promise<void> {
-    const shelf = await openShelf();
+    const { vol: shelf, stuck } = await openShelf();
+    if (stuck) this.say("The browser isn't answering, so the shelf is empty for now. Reload to try again", true);
     const places: Place[] = [{ id: "shelf", name: "Shelf", vol: shelf }];
-    for (const f of await savedFolders().catch(() => [])) places.push({ id: f.id, name: f.name, saved: f, vol: (await allowed(f.handle, false)) ? new Volume(f.id, f.name, "folder", f.handle) : undefined });
+    for (const f of await savedFolders().catch((): FolderPlace[] => [])) places.push({ id: f.id, name: f.name, saved: f, vol: (await allowed(f.handle, false)) ? new Volume(f.id, f.name, "folder", f.handle) : undefined });
     const tabs = this.s.tabs.filter((t) => t.vol === "" || t.vol === "bin" || places.some((p) => p.id === t.vol && p.vol));
     this.store.set({ ready: true, places, tabs: tabs.length ? tabs : [{ vol: "", path: "" }], tab: Math.min(prefs.get("tab", 0), Math.max(0, tabs.length - 1)), recents: (await kv.get<Recent[]>("recent", "list")) ?? [] });
     history.replaceState({ fz: this.loc }, "");
@@ -288,6 +289,7 @@ export class Manager {
   }
   private done(text: string, undo?: () => Promise<void>, go?: Toast["go"]) {
     if (undo) this.undos = [...this.undos.slice(-19), undo];
+    this.store.set({ toasts: this.s.toasts.filter((t) => t.bad) }); // only the last step offers Undo; Ctrl Z reaches the ones before
     this.say(text, false, { undo, go });
   }
   async undo(f = this.undos[this.undos.length - 1]): Promise<void> {
