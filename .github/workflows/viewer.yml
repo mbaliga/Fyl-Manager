@@ -30,7 +30,8 @@ jobs:
       run:
         working-directory: viewer
     env:
-      PW_USE_BUNDLED: '1'
+      # Chrome comes with the runner; only Safari's engine is downloaded.
+      PW_CHROMIUM: /usr/bin/google-chrome
       PW_WEBKIT: '1'
     steps:
       - name: Check out source
@@ -56,8 +57,15 @@ jobs:
       - name: Build and check the size of the first load
         run: npm run build
 
-      - name: Install browsers
-        run: npx playwright install --with-deps chromium webkit
+      - name: Install the system libraries Safari's engine needs
+        run: sudo npx playwright install-deps webkit
+        timeout-minutes: 8
+
+      - name: Install Safari's engine
+        run: npx playwright install webkit
+        timeout-minutes: 8
+        env:
+          DEBUG: pw:install
 
       - name: Browser tests
         run: npx playwright test
