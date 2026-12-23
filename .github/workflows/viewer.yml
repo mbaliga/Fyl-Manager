@@ -1,0 +1,69 @@
+name: Fylz online
+
+# The web app in viewer/. Runs only when it changes.
+on:
+  pull_request:
+    paths:
+      - 'viewer/**'
+      - '.github/workflows/viewer.yml'
+  push:
+    branches:
+      - main
+      - claude/fylz-online
+    paths:
+      - 'viewer/**'
+      - '.github/workflows/viewer.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: viewer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Build, unit and browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: viewer
+    env:
+      PW_USE_BUNDLED: '1'
+      PW_WEBKIT: '1'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: viewer/package-lock.json
+
+      - name: Install packages
+        run: npm ci
+
+      # Independent programs that check our zips, and make zips for us to open.
+      - name: Install 7-Zip and zip
+        run: which 7z zip unzip || (sudo apt-get update && sudo apt-get install -y p7zip-full zip unzip)
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build and check the size of the first load
+        run: npm run build
+
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium webkit
+
+      - name: Browser tests
+        run: npx playwright test
+
+      - name: Print pictures of the screens
+        if: always()
+        run: npx playwright test e2e/pictures.spec.ts --project=chromium --workers=1
+        env:
+          PICTURES: '1'

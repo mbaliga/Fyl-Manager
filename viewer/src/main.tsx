@@ -8,7 +8,9 @@ import { createRegistry } from "./plugins";
 
 const host = detectHost();
 const session = new Session(createRegistry(), host);
-session.setTheme(matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+let theme: "light" | "dark" = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+if (host instanceof StandaloneHost) try { const t = JSON.parse(localStorage.getItem("fylz.theme") ?? '""'); if (t === "light" || t === "dark") theme = t; } catch { /* keep the system's */ }
+session.setTheme(theme);
 
 // Test/dev hook (no effect on behaviour): lets e2e tests inspect state.
 (window as unknown as { __fv: unknown }).__fv = { session };

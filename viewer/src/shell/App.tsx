@@ -20,6 +20,8 @@ export function App({ session, onPick }: Props) {
   const [confirm, setConfirm] = useState<null | ((v: boolean) => void)>(null);
   const infoRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const homeRef = useRef<HTMLDivElement>(null);
+  const [home, setHome] = useState<{ shown(on: boolean): void } | "failed" | null>(null);
 
   useEffect(() => {
     if (stageRef.current) session.attach(stageRef.current);
@@ -48,15 +50,27 @@ export function App({ session, onPick }: Props) {
   }, [session]);
 
   const idle = s.status === "idle";
+  const alone = session.host.kind === "standalone";
+
+  // The standalone app's home is the file manager. It is loaded on demand, and never when embedded in Fylz for Android.
+  useEffect(() => {
+    if (alone && idle && !home && homeRef.current) {
+      const el = homeRef.current;
+      void import("../manager").then((m) => setHome((h) => h ?? m.start(session, el)), (e) => { session.host.log("error", "file manager failed to load", String(e)); setHome("failed"); });
+    }
+    if (home && home !== "failed") home.shown(idle);
+  }, [alone, idle, home, session]);
+  const managed = alone && home !== "failed";
 
   return (
     <div
       class="fv-app"
+      data-idle={idle}
       onDragOver={(e) => { e.preventDefault(); setOver(true); }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); if (e.dataTransfer?.files.length) void openFiles(session, e.dataTransfer.files); }}
     >
-      <header class="fv-toolbar">
+      <header class="fv-toolbar" hidden={managed && idle}>
         {session.host.kind === "standalone" && <button class="fv-btn" onClick={onPick} data-testid="open">Open…</button>}
         {s.depth > 0 && <button class="fv-btn" onClick={() => void session.back()} data-testid="back">← Back</button>}
         {s.info && (
@@ -115,7 +129,8 @@ export function App({ session, onPick }: Props) {
       {s.notice && !s.error && <div class="fv-banner fv-banner-notice" role="status" data-testid="notice">{s.notice}<button class="fv-btn" onClick={() => session.dismissError()}>Dismiss</button></div>}
 
       <main class="fv-main">
-        {idle && (
+        {alone && <div class="fz-mount" ref={homeRef} hidden={!idle || !managed} />}
+        {idle && !managed && (
           <div class={`fv-drop ${over ? "fv-over" : ""}`} data-testid="dropzone">
             <h1>Fylz Viewer</h1>
             <p>Every file is inspectable. Drop a file here, or choose one.</p>

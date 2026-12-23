@@ -1,6 +1,8 @@
 declare module "mammoth/mammoth.browser" {
   const mammoth: {
     convertToHtml(input: { arrayBuffer: ArrayBuffer }, options?: unknown): Promise<{ value: string; messages: { type: string; message: string }[] }>;
+    convertToMarkdown(input: { arrayBuffer: ArrayBuffer }, options?: unknown): Promise<{ value: string; messages: { type: string; message: string }[] }>;
+    extractRawText(input: { arrayBuffer: ArrayBuffer }): Promise<{ value: string; messages: { type: string; message: string }[] }>;
   };
   export default mammoth;
 }
