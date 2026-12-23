@@ -57,8 +57,16 @@ jobs:
         run: npm run build
 
       - name: Install the system libraries Safari's engine needs
-        run: sudo npx playwright install-deps webkit
-        timeout-minutes: 8
+        # The package mirror sometimes stops answering in the middle of a download, so give up on it early and try again.
+        run: |
+          printf 'Acquire::Retries "4";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' | sudo tee /etc/apt/apt.conf.d/80-retries > /dev/null
+          for try in 1 2 3; do
+            sudo timeout -k 10 200 npx playwright install-deps webkit && exit 0
+            echo "Attempt $try did not finish"
+            sudo dpkg --configure -a || true
+          done
+          exit 1
+        timeout-minutes: 12
 
       - name: Install Safari's engine
         run: npx playwright install webkit
