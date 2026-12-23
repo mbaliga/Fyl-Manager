@@ -31,3 +31,6 @@ phone yet. Use the signed release build and a folder of test files, not your own
 12. **Large text and dark theme.** Set the largest font and the dark theme in Settings while the phone
     is in light mode. Nothing important is cut off, the clock stays readable, and the theme is still
     dark after a restart.
+13. **Theme file.** Save one from https://asystemofcells.dev/themes/maker/ and open it in Settings, Theme
+    file. The whole file is shown before you use it. Light and dark both change, in the tool screens too,
+    and stay after a restart. Back to Fylz's own colours brings them back. A photo is refused with a reason.

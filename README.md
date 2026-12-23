@@ -16,7 +16,7 @@ Fylz is an open-source, local-first Android file workspace for phones, tablets, 
 - Six home-screen widgets: space, backups, recovery, operations in progress, quick folders and the index.
 - Collapsible navigation and docked or floating preview panes.
 - Phone, landscape and larger-window layouts.
-- System, light and dark themes with dynamic colour.
+- System, light and dark themes with dynamic colour, or your own colours from a [theme file](https://asystemofcells.dev/themes/) that Fotoz and Runout read too.
 - One places list for the standard folders, large files, the recycle bin, recovery and settings.
 
 ### Files and recovery

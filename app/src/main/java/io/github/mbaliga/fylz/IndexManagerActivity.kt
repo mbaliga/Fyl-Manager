@@ -76,6 +76,7 @@ class IndexManagerActivity : ComponentActivity() {
                 themeMode = BrowserPrefs(this).themeMode,
                 accentPreset = AccentPreset.MOSS,
                 dynamicColor = true,
+                themeFile = BrowserPrefs(this).themeFile,
             ) { IndexManagerScreen(onClose = ::finish) }
         }
     }

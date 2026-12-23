@@ -175,6 +175,7 @@ import io.github.mbaliga.fylz.ui.components.PermanentDeleteConfirmationDialog
 import io.github.mbaliga.fylz.ui.components.PreviewPane
 import io.github.mbaliga.fylz.ui.components.totalKnownBytes
 import io.github.mbaliga.fylz.ui.theme.FylzTheme
+import io.github.mbaliga.fylz.ui.theme.ThemeFile
 import io.github.mbaliga.fylz.util.FileType
 import io.github.mbaliga.fylz.widget.WidgetDestination
 import kotlinx.coroutines.Dispatchers
@@ -323,14 +324,18 @@ fun FylzV1App(
     val appContext = LocalContext.current.applicationContext
     val prefs = remember { BrowserPrefs(appContext) }
     var themeMode by remember { mutableStateOf(prefs.themeMode) }
+    var themeFile by remember { mutableStateOf(prefs.themeFile) }
     FylzTheme(
         themeMode = themeMode,
         accentPreset = AccentPreset.MOSS,
         dynamicColor = true,
+        themeFile = themeFile,
     ) {
         FylzV1Workspace(
             themeMode = themeMode,
             onThemeModeChange = { themeMode = it; prefs.themeMode = it },
+            themeFile = themeFile,
+            onThemeFileChange = { prefs.themeJson = it; themeFile = prefs.themeFile },
             recoveryRoom = recoveryRoom,
             widgetDestination = widgetDestination,
             onWidgetDestinationHandled = onWidgetDestinationHandled,
@@ -343,6 +348,8 @@ fun FylzV1App(
 private fun FylzV1Workspace(
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
+    themeFile: ThemeFile?,
+    onThemeFileChange: (json: String?) -> Unit,
     recoveryRoom: @Composable () -> Unit,
     widgetDestination: WidgetDestination?,
     onWidgetDestinationHandled: () -> Unit,
@@ -1343,6 +1350,8 @@ private fun FylzV1Workspace(
                     PlaceKind.SETTINGS -> SettingsPane(
                         themeMode = themeMode,
                         onThemeModeChange = onThemeModeChange,
+                        themeFile = themeFile,
+                        onThemeFileChange = onThemeFileChange,
                         tapToPreview = tapToPreview,
                         onTapToPreviewChange = { tapToPreview = it; browserPrefs.tapToPreview = it },
                         perFolderView = perFolderView,
@@ -2845,6 +2854,8 @@ private enum class ToolsAction { REMOTES, TOOLS, INDEX }
 private fun SettingsPane(
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
+    themeFile: ThemeFile?,
+    onThemeFileChange: (json: String?) -> Unit,
     tapToPreview: Boolean,
     onTapToPreviewChange: (Boolean) -> Unit,
     perFolderView: Boolean,
@@ -2922,6 +2933,8 @@ private fun SettingsPane(
                 )
             }
         }
+
+        ThemeFileSetting(active = themeFile, onUse = onThemeFileChange, onRemove = { onThemeFileChange(null) })
 
         Spacer(Modifier.size(16.dp))
         RoomHeading("About")

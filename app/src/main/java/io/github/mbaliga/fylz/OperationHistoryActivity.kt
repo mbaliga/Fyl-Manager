@@ -54,6 +54,7 @@ class OperationHistoryActivity : ComponentActivity() {
                 themeMode = BrowserPrefs(this).themeMode,
                 accentPreset = AccentPreset.MOSS,
                 dynamicColor = true,
+                themeFile = BrowserPrefs(this).themeFile,
             ) {
                 OperationHistoryScreen(
                     journal = remember { OperationJournal(applicationContext) },
