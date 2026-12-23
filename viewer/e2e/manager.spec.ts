@@ -106,7 +106,7 @@ test("@shelf lock with a password, check it with another program, unlock it agai
     execFileSync("7z", ["x", "-ptide pool 9", `-o${d}`, join(d, "s.zip")], { stdio: "ignore" });
     expect(readFileSync(join(d, "secret.txt"), "utf8")).toBe(body);
   }
-  await menu(page, "secret.zip", "Unpack");
+  await item(page, "secret.zip").click(); // a locked zip asks for its password at once
   await page.getByTestId("password").fill("wrong");
   await page.getByTestId("go").click();
   await expect(page.getByTestId("sheet")).toContainText("That wasn't it");
@@ -317,6 +317,10 @@ test("a real folder: open, change, remember, reconnect; tabs", async ({ page }) 
   await expect(toast(page)).toContainText("Moved 1 item to Shelf");
   await page.getByRole("tab", { name: "Work" }).click();
   await expect(page.locator(".fz-item")).toHaveCount(0);
+  await page.getByTestId("home-btn").click();
+  await page.locator('[data-place="Work"]').click({ button: "right" });
+  await page.getByRole("button", { name: /Remove from this list/ }).click();
+  await expect(page.locator('[data-place="Work"]')).toHaveCount(0);
 });
 
 test("the shelf survives a reload, and everything works offline", async ({ page, context }) => {

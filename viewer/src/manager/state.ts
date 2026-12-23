@@ -34,7 +34,8 @@ export type SheetSpec =
   | { t: "password"; name: string; wrong: boolean; answer(p: string | null): void }
   | { t: "convert"; refs: Ref[] }
   | { t: "note"; ref: Ref }
-  | { t: "shred"; items: BinRow[] };
+  | { t: "shred"; items: BinRow[] }
+  | { t: "place"; place: Place; at: { x: number; y: number } };
 
 export interface State {
   ready: boolean;
@@ -313,6 +314,11 @@ export class Manager {
     try {
       const f = await vol.file(path), name = baseOf(path), src = new PlacedFile(vol, path, name, f);
       const fsHandle = { name, createWritable: async () => { let b = new Blob([]); return { write: async (x: Blob) => { b = x; }, close: async () => { await vol.overwrite(path, b); src.size = b.size; } }; } };
+      if (/\.zip$/i.test(name)) {
+        // The viewer can't look into locked files, so ask for the password straight away.
+        const { readZip } = await import("./zip/read"), { blobReader } = await import("./zip/flate");
+        if ((await readZip(blobReader(f)).catch(() => null))?.some((e) => e.locked)) return void this.unzip({ vol, path, dir: false });
+      }
       if (this.session.state.status === "idle") history.pushState({ fz: this.loc, file: true }, "");
       await this.session.open(src, { fsHandle });
       void this.remember(vol, path);

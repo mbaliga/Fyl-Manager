@@ -9,7 +9,6 @@ on:
   push:
     branches:
       - main
-      - claude/fylz-online
     paths:
       - 'viewer/**'
       - '.github/workflows/viewer.yml'
@@ -64,14 +63,12 @@ jobs:
       - name: Install Safari's engine
         run: npx playwright install webkit
         timeout-minutes: 8
-        env:
-          DEBUG: pw:install
 
       - name: Browser tests
         run: npx playwright test
 
-      - name: Print pictures of the screens
-        if: always()
+      - name: Print pictures of the screens when something failed
+        if: failure()
         run: npx playwright test e2e/pictures.spec.ts --project=chromium --workers=1
         env:
           PICTURES: '1'

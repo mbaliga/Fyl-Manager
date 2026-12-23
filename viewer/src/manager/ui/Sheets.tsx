@@ -87,6 +87,11 @@ export function Sheets({ m, s }: { m: Manager; s: State }) {
     case "password": return <Password key={String(x.wrong)} m={m} x={x} />;
     case "convert": return <ConvertSheet m={m} refs={x.refs} />;
     case "note": return <NoteSheet m={m} r={x.ref} />;
+    case "place": return (
+      <Frame m={m} label={x.place.name} at={x.at}>
+        <Row first i="open" run={() => { m.closeSheet(); void m.openPlace(x.place); }}>Open</Row>
+        <Row i="close" run={() => void m.forgetPlace(x.place.id)} sub="The folder and its files stay as they are">Remove from this list</Row>
+      </Frame>);
     case "shred": return (
       <Frame m={m} label="Shred"><Form run={() => void m.shred(x.items)}>
         <p class="fz-ask">{x.items.length === 1 ? `Shred "${x.items[0]!.name}"?` : `Shred ${x.items.length} items?`}</p><p class="fz-sub">They can't be brought back.</p><Buttons m={m} go="Shred" />

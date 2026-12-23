@@ -18,7 +18,7 @@ function PlaceTile({ m, s, p }: { m: Manager; s: State; p: Place }) {
   useEffect(() => { let on = true; if (p.vol) void peek(p.vol, "").then((x) => { if (on) set(x); }); return () => { on = false; }; }, [p.vol, s.tick]);
   return (
     <button class={`fz-place ${p.vol ? "" : "fz-asleep"}`} data-place={p.name} onClick={() => void m.openPlace(p)} {...dropZone(m, () => (p.vol ? { vol: p.vol, path: "" } : null))}
-      onContextMenu={(e) => { e.preventDefault(); if (p.saved) void m.forgetPlace(p.id); }}>
+      onContextMenu={(e) => { e.preventDefault(); if (p.saved) m.open({ t: "place", place: p, at: { x: e.clientX, y: e.clientY } }); }}>
       <FolderIcon vol={p.vol} path="" tick={s.tick} cards={k ?? { count: 0, latest: [] }} frosted key={k ? "a" : "b"} />
       <b>{p.name}</b>
       <i>{!p.vol ? "Tap to reconnect" : p.vol.kind === "memory" ? "Until this tab closes" : k ? (k.count ? `${k.count.toLocaleString()} ${k.count === 1 ? "item" : "items"}` : p.id === "shelf" ? "Kept in this browser" : "Empty") : " "}</i>
