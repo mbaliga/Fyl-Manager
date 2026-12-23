@@ -66,5 +66,5 @@ apple/scripts/build-xcframework.sh && (cd apple && xcodegen generate)
 ```
 
 Linux needs Qt's development packages, `libssl-dev`, CMake and Rust. `.github/workflows/platforms.yml`
-has the exact commands for every platform, and keeps the packages when it is started by hand (Actions,
-Platforms, Run workflow) or by a `platforms-v` tag.
+has the exact commands for every platform and keeps the packages of each run for 30 days (Actions,
+Platforms, a run, Artifacts).

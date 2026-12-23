@@ -1,7 +1,7 @@
 # Device checks beyond Android
 
-Nobody has seen these builds on a real screen yet. Use a folder of test files, not your own. To get
-the packages: Actions, Platforms, Run workflow, then the artifacts at the foot of the run.
+Nobody has seen these builds on a real screen yet. Use a folder of test files, not your own. The
+packages are at the foot of a green Platforms run, under Actions, Artifacts.
 
 ## Ubuntu Touch (phone)
 
@@ -9,7 +9,7 @@ Install: copy the `.click` over, then `pkcon install-local --allow-untrusted fyl
 
 1. Open Fylz. Your home folder shows in rows a thumb can hit; text is as large as in other apps.
 2. Tap a folder, then the arrow at the top left. You go in, and come back to the same place.
-3. Hold a file until it is marked, tap two more, tap Copy, open another folder, tap the tick. The
+3. Hold a file until it is marked, tap two more, tap Copy, open another folder, tap Copy here. The
    copies are there. Do it again: Fylz asks, and Keep both leaves both.
 4. Hold a file and tap the bin. It goes; Undo brings it back. The system file manager's trash shows
    what Fylz removes.

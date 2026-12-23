@@ -7,6 +7,7 @@ folder="$1"
 tag="$2"
 here="$(cd "$(dirname "$0")" && pwd)"
 while read -r name; do
+    name="${name%$'\r'}" # a checkout on Windows
     [ -n "$name" ] && [ -f "$folder/$name.jpg" ] || continue
     echo "SHOT-BEGIN $tag $name $(stat -c %s "$folder/$name.jpg" 2>/dev/null || stat -f %z "$folder/$name.jpg")"
     base64 < "$folder/$name.jpg" | tr -d '\n' | fold -w 4000

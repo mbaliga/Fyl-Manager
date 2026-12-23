@@ -1,13 +1,7 @@
 home
-phone
-pack
-conflict
-archive
-picture
-dark
+phone-carry
+details
 menu
-phone-selected
-phone-places
 ios-home
 ios-archive
 ios-unpacked

@@ -1,8 +1,8 @@
 name: Platforms
 
 # Fylz beyond Android: the Rust core, one Qt shell for Ubuntu Touch, Linux, Windows and macOS, and
-# the SwiftUI app for iPhone and iPad. Every package is unsigned and is kept only when the run is
-# for a tag or was started by hand.
+# the SwiftUI app for iPhone and iPad. Every package is unsigned, and stays for 30 days
+# with the run that made it.
 
 on:
   pull_request:
@@ -25,12 +25,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: platforms-${{ github.ref }}-c
+  group: platforms-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: never
-  KEEP: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   # One runner for everything that runs on Ubuntu: the steps share the core, and a step that fails
@@ -114,9 +113,8 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
             timeout 120 dist/*.AppImage --check /usr/share
       - name: Keep the packages
-        if: env.KEEP == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: fylz-linux-x86_64, path: dist/*, if-no-files-found: error }
+        with: { name: fylz-linux-x86_64, path: dist/*, retention-days: 30, if-no-files-found: error }
 
   click:
     name: Click package for the phone (arm64)
@@ -150,9 +148,8 @@ jobs:
         # it must have nothing else to say.
         run: ut/review.sh click/*.click
       - name: Keep the package
-        if: env.KEEP == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: fylz-ubuntu-touch-arm64, path: click/*, if-no-files-found: error }
+        with: { name: fylz-ubuntu-touch-arm64, path: click/*, retention-days: 30, if-no-files-found: error }
 
   windows:
     name: Windows shell and installer
@@ -225,9 +222,8 @@ jobs:
           "exit code $($run.ExitCode)"
           if ($run.ExitCode -ne 0) { exit 1 }
       - name: Keep the installer
-        if: env.KEEP == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: fylz-windows-x64, path: dist/*, if-no-files-found: error }
+        with: { name: fylz-windows-x64, path: dist/*, retention-days: 30, if-no-files-found: error }
     env:
       QT: '6.7.3'
 
@@ -304,6 +300,5 @@ jobs:
           /tmp/fylz-dmg/Fylz.app/Contents/MacOS/Fylz --check /usr/share
           hdiutil detach /tmp/fylz-dmg
       - name: Keep the disk image and the simulator app
-        if: env.KEEP == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: fylz-apple, path: 'dist/*', if-no-files-found: error }
+        with: { name: fylz-apple, path: 'dist/*', retention-days: 30, if-no-files-found: error }
