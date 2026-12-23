@@ -345,7 +345,7 @@ test("browsers without file streams write through the worker (Safari before 26)"
   await page.getByTestId("save").click(); await expect(page.getByTestId("notice")).toContainText("Saved");
   expect(await text(page, "hello.txt")).toContain("Saved. Hello");
   await page.getByTestId("close").click();
-  expect(await names(page)).toEqual(["hello.txt", "image.png"]);
+  await expect.poll(() => names(page)).toEqual(["hello.txt", "image.png"]);
   await page.reload();
   await expect(item(page, "image.png")).toBeVisible();
 });

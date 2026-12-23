@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { formatBytes } from "../../lib/format";
 import { FAMILY_LABEL, familyOf, targetsFor, type Family, type Target } from "../convert";
@@ -26,14 +26,18 @@ export function PickFiles({ m, children, cls, folder }: { m: Manager; children: 
   );
 }
 
+/** What had the focus before the first of a chain of sheets opened. */
+let origin: HTMLElement | null = null;
+
 function Frame({ m, title, children, at, wide, label }: { m: Manager; title?: ComponentChildren; children: ComponentChildren; at?: { x: number; y: number }; wide?: boolean; label: string }) {
   const ref = useRef<HTMLDivElement>(null), pop = at && innerWidth >= 700;
   const [pos, setPos] = useState<{ left: string; top: string } | undefined>(pop ? { left: `${at.x}px`, top: `${at.y}px` } : undefined);
-  useEffect(() => {
-    const el = ref.current!, before = document.activeElement as HTMLElement | null;
-    (el.querySelector<HTMLElement>("[data-first]") ?? el).focus();
+  useLayoutEffect(() => {
+    const el = ref.current!, now = document.activeElement as HTMLElement | null;
+    if (now && now !== document.body && !now.closest(".fz-sheet")) origin = now;
+    (el.querySelector<HTMLElement>("[data-first]") ?? el).focus({ preventScroll: true });
     if (pop) { const r = el.getBoundingClientRect(); setPos({ left: `${Math.max(8, Math.min(at.x, innerWidth - r.width - 8))}px`, top: `${Math.max(8, Math.min(at.y, innerHeight - r.height - 8))}px` }); }
-    return () => before?.focus?.();
+    return () => { setTimeout(() => { if (!document.querySelector(".fz-sheet") && (!document.activeElement || document.activeElement === document.body)) origin?.focus({ preventScroll: true }); }); };
   }, []);
   const key = (e: KeyboardEvent) => {
     e.stopPropagation();

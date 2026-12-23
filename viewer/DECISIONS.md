@@ -54,3 +54,18 @@ Judgement calls made while building, newest last. The owner reviews these at the
 28. **STEP colours:** occt-import-js returns linear-sRGB values, so they are applied with `Color.setRGB` (no gamma conversion). Per-face colours (`brep_faces`) are ignored; the mesh colour is used. Units are always converted to mm by occt.
 29. **Parts list** = node hierarchy of the STEP product structure, flattened with indentation: checkbox toggles visibility (groups toggle all descendants, tri-state), click highlights (emissive tint), double-click / "Isolate" hides everything else, "Show all" resets.
     On ≤ 640 px screens the panel is a bottom sheet that can be collapsed.
+30. **The file manager** (`src/manager/`) is a separate chunk that the shell imports only when it is standalone and idle. The embedded viewer gains about 0.5 KB (gz) of shell code
+    and never requests the chunk; `scripts/size-check.ts` fails if it ever becomes part of the first bundle.
+31. **One file layer.** Everything goes through `Volume` over the File System API's directory handles. The shelf (private storage), a real folder and an in-memory stand-in for
+    private windows all look the same to it. The in-memory one is also what the unit tests use, with injected failures.
+32. **Nothing is overwritten.** `Volume.write` refuses an existing name. "Replace" moves the old file to the bin first. Every operation keeps a journal, so cancel, failure and undo run it backwards.
+    Between two places, originals are removed only after all copies have been read back and compared byte by byte.
+33. **Recycle bin** is a hidden `.fylz-bin/` at the top of each place, so deleting never copies between disks and survives closing the browser.
+34. **Zip crypto is written here** (`zip/crypto.ts`), because WebCrypto can't do it: zip's AES counter runs little-endian and SubtleCrypto has no incremental HMAC. It is tested against
+    published vectors and against 7-Zip in both directions. ZipCrypto is read, never written.
+35. **Safari before 26** can write private storage only from a worker (`vfs/opfs-write.worker.ts`). Overwriting there keeps a full copy beside the file until the write is done.
+36. **Browser storage gets time limits** (`within`): Safari's engine sometimes never answers. The app then starts with an empty shelf and says so, instead of showing nothing.
+37. **csv → xlsx** turns text into numbers only if the number prints back as the same text, so `007` and 20-digit IDs stay text.
+38. **Notes and tags** are one `.fylz-notes.json` per folder, so they travel with it and stay readable without Fylz.
+39. **PDF passwords** are left out: pdf-lib can't encrypt and pdf.js only reads.
+40. **Colours**: the web app uses Hyle's violet, radium and near-black ground, written as `--fz-*` in `manager.css` and mapped onto the viewer's `--fv-*` tokens there. The design system's own files were not reachable when this was built.

@@ -237,9 +237,7 @@
 @media (max-width: 699px) {
   .fz-top .fz-search, .fz-top .fz-ladder, .fz-top .fz-add, .fz-top [title="View and sort"], .fz-top [data-testid="home-btn"] { display: none; }
   .fz-line { min-height: 40px; }
-  /* In a folder the phone keeps its first row for the folder's own name. */
-  .fz:has([data-testid="browser"]) .fz-line { position: absolute; right: 10px; top: max(8px, env(safe-area-inset-top)); z-index: 2; } .fz:has([data-testid="browser"]) .fz-top { padding-bottom: 0; } .fz:has([data-testid="browser"]) .fz-tabs { padding-right: 50px; } .fz-head { padding-top: 6px; } .fz-crumbs { padding-right: 44px; }
-  .fz.fz-seek .fz-line { display: none; } .fz-seek .fz-head { padding-top: max(10px, env(safe-area-inset-top)); }
+  .fz.fz-in .fz-line { display: none; } .fz.fz-in .fz-top { padding-top: env(safe-area-inset-top); padding-bottom: 0; } .fz-in .fz-head { padding-top: 14px; }
   .fz-has .fz-scroll { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
   .fz-row .fz-m-date { min-width: 0; } .fz-row .fz-meta { flex-direction: column; gap: 0; } .fz-stop0 .fz-row .fz-meta { display: none; }
 }

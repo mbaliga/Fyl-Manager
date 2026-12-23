@@ -11,7 +11,10 @@ export const names = (page: Page) => page.locator(".fz-item").evaluateAll((l) =>
 export async function start(page: Page) {
   page.on("console", (m) => { if (m.type() === "warning" && m.text().includes("[fylz]")) console.log(m.text()); });
   await page.goto("/");
-  await expect(page.locator(".fz[data-ready=\"true\"]")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".fz[data-ready=\"true\"]")).toBeVisible({ timeout: 30_000 }).catch(async (e) => {
+    console.log("START", await page.evaluate(() => JSON.stringify({ html: document.querySelector("#app")?.innerHTML.slice(0, 600), state: document.readyState, sw: !!navigator.serviceWorker?.controller, res: performance.getEntriesByType("resource").map((r) => `${r.name.split("/").pop()} ${Math.round((r as PerformanceResourceTiming).responseEnd)}`).slice(0, 12) })));
+    throw e;
+  });
 }
 export async function openShelf(page: Page) {
   const home = page.getByTestId("home");

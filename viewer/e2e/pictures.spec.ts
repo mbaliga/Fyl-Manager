@@ -93,6 +93,7 @@ for (const [size, width, height] of [["390", 390, 844], ["820", 820, 1180], ["14
       await page.getByTestId("pattern").fill("Goa 2026 {n}"); await shot(page, `${t}-a-bulk`); await page.keyboard.press("Escape");
       await page.evaluate(() => (window as never as { __fv: { manager: { setView(v: object): void } } }).__fv.manager.setView({ stop: 5 })); await shot(page, `${t}-b-huge`);
       if (size === "390") { await page.getByTestId("dock-search").click(); await page.getByTestId("search").last().fill("ma"); await shot(page, `${t}-c-search`); await page.keyboard.press("Escape"); }
+      await page.evaluate(() => (window as never as { __fv: { manager: { setView(v: object): void } } }).__fv.manager.setView({ stop: 3 }));
       await item(page, "Coastal survey.pdf").click(); await page.waitForTimeout(2500); await shot(page, `${t}-d-viewer`); await page.goBack();
       await page.evaluate(() => (window as never as { __fv: { manager: { go(l: object): void } } }).__fv.manager.go({ vol: "bin", path: "" })); await shot(page, `${t}-e-bin`);
     }

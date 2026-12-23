@@ -43,7 +43,9 @@ if (host instanceof FylzHost) {
 
 // ---- PWA: service worker (precaches everything) and share target
 if (host instanceof StandaloneHost && "serviceWorker" in navigator && location.protocol.startsWith("http") && !import.meta.env.DEV) {
-  navigator.serviceWorker.register("./sw.js").catch((e) => host.log("warn", "service worker registration failed", String(e)));
+  // It fetches the whole app (about 20 MB), so it waits until the page itself has everything it needs.
+  const register = () => setTimeout(() => navigator.serviceWorker.register("./sw.js").catch((e) => host.log("warn", "service worker registration failed", String(e))), 2000);
+  if (document.readyState === "complete") register(); else addEventListener("load", register, { once: true });
 }
 if (host instanceof StandaloneHost && new URLSearchParams(location.search).has("share")) {
   void (async () => {

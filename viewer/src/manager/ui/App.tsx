@@ -83,7 +83,7 @@ export function ManagerApp({ m, shown }: { m: Manager; shown: boolean }) {
   if (!s.ready) return <div class="fz" data-testid="dropzone" />;
   const deep = seek || isQuery(s.query);
   return (
-    <div class={`fz ${s.sel.size ? "fz-has" : ""} ${seek && browsing ? "fz-seek" : ""}`} data-testid="dropzone" data-ready={s.entries !== null} {...dropZone(m, () => m.target)}>
+    <div class={`fz ${s.sel.size ? "fz-has" : ""} ${browsing ? "fz-in" : ""}`} data-testid="dropzone" data-ready={s.entries !== null} {...dropZone(m, () => m.target)}>
       <FolderDefs />
       <header class="fz-top">
         <Tabs m={m} s={s} />
