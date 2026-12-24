@@ -29,6 +29,7 @@ All notable user-visible and security-relevant changes to Fylz are recorded here
 
 ### Privacy and security
 
+- The library that checks SFTP servers is updated. The old one could accept a forged RSA signature.
 - Text recognition no longer reports its usage to Google.
 - None of Fylz's data goes into Android's cloud backup.
 - Passwords and keys are hidden while you type them. The AI proposal no longer stores the key.

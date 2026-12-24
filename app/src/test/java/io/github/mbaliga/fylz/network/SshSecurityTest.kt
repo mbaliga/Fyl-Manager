@@ -7,6 +7,7 @@ import javax.crypto.KeyAgreement
 import net.schmizz.sshj.common.SecurityUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Android ships a cut-down provider under the name sshj needs; see [SshSecurity]. */
@@ -27,5 +28,8 @@ class SshSecurityTest {
         assertNotNull(KeyAgreement.getInstance("ECDH", "BC"))
         assertNotNull(KeyFactory.getInstance("Ed25519", "BC"))
         assertEquals("BC", SecurityUtils.getSecurityProvider())
+        // Before 1.85 an RSA signature with a wrong hash could pass (CVE-2026-12860). sshj still asks for 1.80.
+        val version = Security.getProvider("BC").info.substringAfter(" v").split('.').map { it.toInt() }
+        assertTrue("Bouncy Castle $version", version[0] > 1 || version[1] >= 85)
     }
 }
