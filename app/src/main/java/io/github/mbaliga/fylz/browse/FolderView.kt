@@ -3,6 +3,7 @@ package io.github.mbaliga.fylz.browse
 import android.content.Context
 import io.github.mbaliga.fylz.model.ThemeMode
 import io.github.mbaliga.fylz.model.ViewMode
+import io.github.mbaliga.fylz.ui.theme.ThemeFile
 
 /** How one folder is shown: list or grid, and its order. */
 data class FolderView(val viewMode: ViewMode = ViewMode.LIST, val sort: SortSpec = SortSpec.Default)
@@ -70,6 +71,14 @@ class BrowserPrefs(context: Context) {
         get() = ThemeMode.entries.firstOrNull { it.name == prefs.getString(KEY_THEME, null) } ?: ThemeMode.SYSTEM
         set(value) { prefs.edit().putString(KEY_THEME, value.name).apply() }
 
+    /** The text of the theme file in use, or null for Fylz's own colours. */
+    var themeJson: String?
+        get() = prefs.getString(KEY_THEME_JSON, null)
+        set(value) { prefs.edit().putString(KEY_THEME_JSON, value).apply() }
+
+    /** [themeJson], read. A stored value that no longer reads gives Fylz's own colours. */
+    val themeFile: ThemeFile? get() = ThemeFile.parseOrNull(themeJson)
+
     fun global(): FolderView = FolderViewCodec.decode(prefs.getString(KEY_GLOBAL, null)) ?: FolderView()
 
     /** The view to show for [folderKey] under the current per-folder setting. */
@@ -94,6 +103,7 @@ class BrowserPrefs(context: Context) {
         const val KEY_PER_FOLDER = "per_folder_view"
         const val KEY_SEARCH_LEFT = "search_fab_left"
         const val KEY_THEME = "theme_mode"
+        const val KEY_THEME_JSON = "theme_json"
         const val KEY_GLOBAL = "global_view"
         const val FOLDER_PREFIX = "folder:"
     }

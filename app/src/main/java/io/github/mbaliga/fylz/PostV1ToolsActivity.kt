@@ -70,6 +70,7 @@ class PostV1ToolsActivity : ComponentActivity() {
                 themeMode = BrowserPrefs(this).themeMode,
                 accentPreset = AccentPreset.MOSS,
                 dynamicColor = true,
+                themeFile = BrowserPrefs(this).themeFile,
             ) { PostV1ToolsScreen() }
         }
     }

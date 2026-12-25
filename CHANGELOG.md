@@ -2,6 +2,12 @@
 
 All notable user-visible and security-relevant changes to Fylz are recorded here.
 
+## Unreleased
+
+### Added
+
+- Settings, Appearance: colours from a theme file, the same one Fotoz and Runout read. Fylz shows the whole file before using it.
+
 ## 1.0.0-beta01
 
 ### Fixed
