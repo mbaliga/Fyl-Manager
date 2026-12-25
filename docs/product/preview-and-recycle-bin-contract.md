@@ -41,8 +41,8 @@ Required behavior:
 
 Android Storage Access Framework and third-party document providers do not offer a universal system trash API. Fylz therefore uses a managed recycle-bin strategy:
 
-- Prefer an app-managed `.fylz-trash` directory within the same writable storage root so moves can remain local and efficient.
-- When an atomic move is unavailable, use a verified copy-then-delete transaction. The source is deleted only after byte count and, where practical, checksum verification succeeds.
+- Prefer an app-managed `.fylz-trash` directory within the same writable storage root so moves can remain local and efficient. On one storage the move is a rename: nothing is rewritten and no space is needed.
+- When an atomic move is unavailable, use a verified copy-then-delete transaction. The source is deleted only after byte count and, where practical, checksum verification succeeds, and only while the source still holds exactly what was copied. A folder that cannot be listed in full stops the transaction.
 - If the provider cannot create or write a recycle-bin location, Fylz reports that the item cannot be recycled. Permanent deletion is not offered as the default fallback.
 - Cross-provider recycling must be treated as copy-then-delete and must surface progress, cancellation limits, and partial-failure recovery.
 

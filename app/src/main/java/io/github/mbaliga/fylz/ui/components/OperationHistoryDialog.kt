@@ -203,7 +203,11 @@ private fun OperationHistoryCard(
                 }
                 if (operation.state == OperationState.INTERRUPTED) {
                     Text(
-                        "Fylz closed before this finished. Any partial copy was safely removed; retry starts it fresh.",
+                        if (operation.type == FileOperationType.RENAME) {
+                            "Fylz closed before this rename finished. No file was left with a temporary name."
+                        } else {
+                            "Fylz closed before this finished. Any partial copy was safely removed; retry starts it fresh."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }

@@ -183,9 +183,17 @@ class FileTools(
 
                 operation = operation.copy(
                     state = OperationState.RUNNING,
-                    items = operation.items.map { it.copy(state = OperationState.RUNNING) },
+                    items = operation.items.mapIndexed { index, item ->
+                        item.copy(
+                            destination = parentUri,
+                            state = OperationState.RUNNING,
+                            parkedName = steps[index].temporaryName,
+                            targetName = steps[index].plan.newName,
+                        )
+                    },
                     updatedAtMillis = System.currentTimeMillis(),
                 )
+                // Durable before the first file loses its name; see BatchRenameRecovery.
                 journal.put(operation)
 
                 steps.forEach { step ->
@@ -207,6 +215,8 @@ class FileTools(
                             destination = steps[index].current.uri,
                             displayName = steps[index].plan.newName,
                             state = OperationState.SUCCEEDED,
+                            parkedName = null,
+                            targetName = null,
                         )
                     },
                     updatedAtMillis = System.currentTimeMillis(),
@@ -222,6 +232,8 @@ class FileTools(
                             it.copy(
                                 state = if (rollbackComplete) OperationState.CANCELLED else OperationState.NEEDS_ATTENTION,
                                 errorCode = if (rollbackComplete) null else "ROLLBACK_INCOMPLETE",
+                                parkedName = it.parkedName.takeUnless { rollbackComplete },
+                                targetName = it.targetName.takeUnless { rollbackComplete },
                             )
                         },
                         updatedAtMillis = System.currentTimeMillis(),
@@ -237,6 +249,8 @@ class FileTools(
                             it.copy(
                                 state = if (rollbackComplete) OperationState.FAILED else OperationState.NEEDS_ATTENTION,
                                 errorCode = if (rollbackComplete) failure.errorCode() else "ROLLBACK_INCOMPLETE",
+                                parkedName = it.parkedName.takeUnless { rollbackComplete },
+                                targetName = it.targetName.takeUnless { rollbackComplete },
                             )
                         },
                         updatedAtMillis = System.currentTimeMillis(),

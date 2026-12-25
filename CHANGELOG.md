@@ -13,6 +13,12 @@ All notable user-visible and security-relevant changes to Fylz are recorded here
 - Saving a text file larger than the part shown can no longer cut it short, and unsaved text is no longer lost silently.
 - SFTP connects: host key fingerprints use the standard OpenSSH form, with a button to read them from the server.
 - Restoring a recycled item whose folder is gone asks for another folder. An item recycled from search results goes back to its own folder.
+- Moving, recycling and restoring inside one storage is instant and needs no free space. Files keep their dates.
+- Copies on the phone and on cards keep the dates of the originals.
+- A folder that cannot be read in full stops a move, a recycle or a backup, and the original stays.
+- A folder cannot be copied or moved into itself, and moving an item to the folder it is in leaves it alone.
+- A batch rename that was cut short is finished or undone at the next start.
+- A replaced item that cannot go to the recycle bin is kept next to its replacement.
 - Folders can be added to a ZIP file.
 - Copies, moves, extractions and PDF jobs keep running when you leave the screen, and can be cancelled. Unfinished copies are cleaned up at the next start.
 - Opening Fylz no longer cancels a backup that is running.

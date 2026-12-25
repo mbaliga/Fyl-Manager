@@ -212,11 +212,11 @@ A failure involving data loss, unsafe overwrite/delete, provider-boundary bypass
 
 The next improvements, in the order they are planned. A box is ticked when the change is in and its checks pass.
 
-- [ ] Check folder contents fully before a move, delete or backup completes.
-- [ ] Make moves and deletes on one storage instant, and keep file dates.
-- [ ] Refuse to place a folder inside itself.
+- [x] Check folder contents fully before a move, delete or backup completes.
+- [x] Make moves and deletes on one storage instant, and keep file dates.
+- [x] Refuse to place a folder inside itself.
 - [ ] Install APK files from Fylz.
 - [ ] Let long copies finish in the background, with a notification.
 - [ ] Rebuild the recycle bin after a reinstall, and handle removed cards.
-- [ ] Finish or undo a batch rename after an interruption.
+- [x] Finish or undo a batch rename after an interruption.
 - [ ] Simplify the Storage & recovery screen.

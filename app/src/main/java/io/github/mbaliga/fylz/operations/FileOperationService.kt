@@ -11,13 +11,19 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.coroutines.coroutineContext
 
-/** Provider-neutral, cancellable copy and move implementation for SAF documents. */
+/**
+ * Provider-neutral, cancellable copy and move for SAF documents. A move inside one storage is a
+ * rename ([DocumentMover]); every other transfer is a verified copy ([DocumentCopier]), and a move
+ * deletes its original only after the whole copy has checked out.
+ */
 class FileOperationService(
     private val context: Context,
     private val journal: OperationJournal = OperationJournal(context),
     private val recycleBin: RecycleBinService = RecycleBinService(context),
 ) {
     private val resolver: ContentResolver get() = context.contentResolver
+    private val copier get() = DocumentCopier(resolver)
+    private val mover get() = DocumentMover(resolver)
 
     data class Progress(
         val itemIndex: Int,
@@ -52,11 +58,8 @@ class FileOperationService(
      * Completes a move whose verified destination was committed but whose original could not be
      * removed. This never copies again, so retry cannot create another destination duplicate.
      *
-     * Uses [androidx.documentfile.provider.DocumentFile.fromSingleUri]-style single-URI lookups
-     * (via [DocNode.load]) rather than a full [DocNode] tree walk: every check here is a plain
-     * exists/length/delete on one already-known URI, none of which need a parent or children, so
-     * this isn't the `fromSingleUri` defect P0.1 fixes (that defect is `listFiles()`/`parentFile`
-     * on a single-URI node, neither of which this method calls).
+     * The original goes only while the copy still holds everything in it, compared item by item
+     * ([DocumentCopier.holdsEverything]).
      */
     suspend fun finishMoveCleanup(operationId: String): FileOperation = withContext(Dispatchers.IO) {
         val operation = journal.find(operationId) ?: error("Move operation not found.")
@@ -76,12 +79,10 @@ class FileOperationService(
                 changed = true
                 return@map item.copy(state = OperationState.SUCCEEDED, errorCode = null)
             }
-            if (!source.isDirectory && !destination.isDirectory) {
-                val expected = source.size
-                val actual = destination.size
-                if (expected != null && actual != null && expected != actual) {
-                    return@map item.copy(state = OperationState.NEEDS_ATTENTION, errorCode = MOVE_DESTINATION_UNVERIFIED)
-                }
+            // Time has passed since the copy: either side may have changed. Anything the copy does
+            // not hold keeps the original where it is.
+            if (!copier.holdsEverything(source, destination, operation.updatedAtMillis)) {
+                return@map item.copy(state = OperationState.NEEDS_ATTENTION, errorCode = MOVE_DESTINATION_UNVERIFIED)
             }
             if (source.delete(resolver)) {
                 changed = true
@@ -117,11 +118,15 @@ class FileOperationService(
         require(destination.isDirectory && destination.canWrite) {
             "The destination folder is not writable."
         }
+        val sources = sourceUris.map { uri -> uri to DocNode.load(resolver, uri) }
+        // Checked for every item before the first one starts, so a refusal changes nothing.
+        require(sources.none { (uri, node) ->
+            node?.isDirectory == true && DeviceStorage.isSameOrInside(resolver, destination.uri, uri)
+        }) { FOLDER_INSIDE_ITSELF }
 
         val operation = FileOperation(
             type = if (move) FileOperationType.MOVE else FileOperationType.COPY,
-            items = sourceUris.map { uri ->
-                val source = DocNode.load(resolver, uri)
+            items = sources.map { (uri, source) ->
                 OperationItem(
                     source = uri,
                     destination = destinationTreeUri,
@@ -150,7 +155,7 @@ class FileOperationService(
                     val source = DocNode.load(resolver, sourceUri)
                         ?: error("Unable to open a selected item.")
                     val sourceName = source.name
-                    val plan = resolveTargetPlan(destination, sourceName, conflictPolicy)
+                    val plan = resolveTargetPlan(destination, source, sourceName, conflictPolicy, move)
                     if (plan == null) {
                         current = updateItem(current, index) {
                             it.copy(state = OperationState.SUCCEEDED, errorCode = "SKIPPED_CONFLICT")
@@ -160,21 +165,36 @@ class FileOperationService(
                     }
 
                     val total = source.size.takeIf { !source.isDirectory }
-                    val staged = copyDocument(
+                    val moved = if (move) moveInPlace(destination, plan, source) else null
+                    if (moved != null) {
+                        val bytes = total ?: 0L
+                        current = updateItem(current, index) { item ->
+                            item.copy(
+                                destination = moved.uri,
+                                completedBytes = bytes,
+                                state = OperationState.SUCCEEDED,
+                                errorCode = null,
+                            )
+                        }
+                        journal.put(current)
+                        onProgress(Progress(index, sourceUris.size, plan.requestedName, bytes, total))
+                        add(moved.uri)
+                        return@forEachIndexed
+                    }
+
+                    val copy = copier.copy(
                         source = source,
                         destinationDirectory = destination,
                         requestedName = stagingName(current.id, index, plan.requestedName),
-                        progressName = plan.requestedName,
-                        itemIndex = index,
-                        itemCount = sourceUris.size,
-                        totalBytes = total,
+                        displayName = plan.requestedName,
                         onStaged = { uri ->
                             // Recorded before the first byte is written (P0.6): OperationRunner.recover
                             // can find and delete exactly this document if the process dies mid-copy.
                             current = updateItem(current, index) { it.copy(stagingUri = uri) }
                             journal.put(current)
                         },
-                    ) { progress ->
+                    ) { name, completed ->
+                        val progress = Progress(index, sourceUris.size, name, completed, total)
                         current = updateItem(current, index) { item ->
                             item.copy(
                                 completedBytes = progress.completedBytes,
@@ -196,7 +216,13 @@ class FileOperationService(
                             onProgress(progress)
                         }
                     }
-                    val copied = finalizeTarget(destination, plan, staged)
+                    val copied = try {
+                        if (move) copier.requireSourceUnchanged(copy)
+                        finalizeTarget(destination, plan, copy.node)
+                    } catch (failure: Throwable) {
+                        removeStaged(copy.node)
+                        throw failure
+                    }
 
                     if (move && !source.delete(resolver)) {
                         current = updateItem(current, index) { item ->
@@ -277,104 +303,6 @@ class FileOperationService(
     )
 
     /**
-     * Copies [source] (a file or a whole tree) under [destinationDirectory] as [requestedName].
-     *
-     * Every file this recursion touches, at every depth, is verified against its source right
-     * after it's written -- not just the top-level item, which is what let a truncated nested
-     * file in a large folder copy go unnoticed before. A failure at any depth deletes exactly the
-     * node this call created (the recursion above it does the same for its own node) and
-     * rethrows, so a move's source delete (in [transfer]) is only ever reached once every nested
-     * item has verified clean.
-     */
-    private suspend fun copyDocument(
-        source: DocNode,
-        destinationDirectory: DocNode,
-        requestedName: String,
-        progressName: String,
-        itemIndex: Int,
-        itemCount: Int,
-        totalBytes: Long?,
-        onStaged: (Uri) -> Unit = {},
-        onProgress: (Progress) -> Unit,
-    ): DocNode {
-        coroutineContext.ensureActive()
-        if (source.isDirectory) {
-            val directory = destinationDirectory.createChild(
-                resolver,
-                DocumentsContract.Document.MIME_TYPE_DIR,
-                requestedName,
-            )
-            onStaged(directory.uri)
-            try {
-                source.children(resolver).forEach { child ->
-                    copyDocument(
-                        source = child,
-                        destinationDirectory = directory,
-                        requestedName = child.name,
-                        progressName = child.name,
-                        itemIndex = itemIndex,
-                        itemCount = itemCount,
-                        totalBytes = null,
-                        // Nested children live under a still-staged parent, already hidden from
-                        // listings; only the top-level node's uri matters for orphan recovery.
-                        onProgress = onProgress,
-                    )
-                }
-                return directory
-            } catch (failure: Throwable) {
-                directory.delete(resolver)
-                throw failure
-            }
-        }
-
-        val target = destinationDirectory.createChild(resolver, source.mimeType, requestedName)
-        onStaged(target.uri)
-        try {
-            val input = resolver.openInputStream(source.uri) ?: error("Unable to read $progressName.")
-            val output = resolver.openOutputStream(target.uri, "w") ?: error("Unable to write $progressName.")
-            var completed = 0L
-            input.use { sourceStream ->
-                output.use { targetStream ->
-                    val buffer = ByteArray(COPY_BUFFER_BYTES)
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val count = sourceStream.read(buffer)
-                        if (count < 0) break
-                        targetStream.write(buffer, 0, count)
-                        completed += count
-                        onProgress(
-                            Progress(
-                                itemIndex = itemIndex,
-                                itemCount = itemCount,
-                                displayName = progressName,
-                                completedBytes = completed,
-                                totalBytes = totalBytes,
-                            ),
-                        )
-                    }
-                    targetStream.flush()
-                }
-            }
-            val written = target.refresh(resolver) ?: error("$progressName was written but has already vanished.")
-            verifyFile(source, written)
-            return written
-        } catch (failure: Throwable) {
-            target.delete(resolver)
-            throw failure
-        }
-    }
-
-    private fun verifyFile(source: DocNode, target: DocNode) {
-        val expected = source.size
-        val actual = target.size
-        if (expected != null && actual != null) {
-            check(expected == actual) {
-                "Copy verification failed for ${source.name}: expected $expected bytes, wrote $actual bytes."
-            }
-        }
-    }
-
-    /**
      * [staged] is always still under its `.fylz-part-*` staging name at this point (P0.6): every
      * copy writes there first, regardless of conflict policy, and only reaches its real name here,
      * after verification. On a plain create or Keep-both (no [TargetPlan.existing]), that's a
@@ -391,19 +319,46 @@ class FileOperationService(
         return recycleBin.replaceWithRecycleFallback(
             destinationRoot = destination,
             existing = existing,
-            staged = staged,
-            requestedName = plan.requestedName,
             originalParentUri = destination.uri,
-        )
+        ) { staged.rename(resolver, plan.requestedName) }
+    }
+
+    /**
+     * The move itself, when [source] and [destination] are on one storage. Null means that nothing
+     * happened and the item has to be copied instead.
+     */
+    private suspend fun moveInPlace(destination: DocNode, plan: TargetPlan, source: DocNode): DocNode? {
+        val existing = plan.existing ?: return mover.move(source, destination, plan.requestedName)
+        if (!mover.canMove(source, destination)) return null
+        return recycleBin.replaceWithRecycleFallback(
+            destinationRoot = destination,
+            existing = existing,
+            originalParentUri = destination.uri,
+        ) { mover.move(source, destination, plan.requestedName) ?: error("The provider refused to move ${source.name}.") }
+    }
+
+    /** Removes a copy that never got its final name. Its original is still in place. */
+    private fun removeStaged(staged: DocNode) {
+        runCatching {
+            staged.refresh(resolver)?.takeIf { isStagingName(it.name) }?.delete(resolver)
+        }
     }
 
     private fun resolveTargetPlan(
         destination: DocNode,
+        source: DocNode,
         requestedName: String,
         policy: ConflictPolicy,
+        move: Boolean,
     ): TargetPlan? {
         val existing = destination.findChild(resolver, requestedName)
             ?: return TargetPlan(requestedName = requestedName)
+        // The item is already here: there is nothing to move, and nothing to replace it with.
+        if (DeviceStorage.isSame(existing.uri, source.uri) && (move || policy == ConflictPolicy.REPLACE)) return null
+        require(
+            policy != ConflictPolicy.REPLACE || !existing.isDirectory ||
+                !DeviceStorage.isSameOrInside(resolver, source.uri, existing.uri),
+        ) { "$requestedName cannot replace the folder it is in." }
         return when (policy) {
             ConflictPolicy.ASK -> error("A file named $requestedName already exists.")
             ConflictPolicy.SKIP -> null

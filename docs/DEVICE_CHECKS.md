@@ -13,7 +13,8 @@ phone yet. Use the signed release build and a folder of test files, not your own
    it again. Rotating does not stop the copy. After the force-stop, Storage & recovery shows it as
    interrupted, no half-written file is left, and trying again finishes it.
 4. **Recycle and restore.** Recycle a folder, and a file you found with search. Both show in the
-   recycle bin and go back to where they were. Delete one permanently: Fylz asks first.
+   recycle bin and go back to where they were. Delete one permanently: Fylz asks first. Then move and
+   recycle a large video: both are instant, and the video keeps its date.
 5. **Batch rename.** Select five files, open batch rename and type a prefix. The list shows the new
    names, and the files get exactly those names.
 6. **Back and long press.** Back goes up one folder at a time and leaves from the first screen. A long

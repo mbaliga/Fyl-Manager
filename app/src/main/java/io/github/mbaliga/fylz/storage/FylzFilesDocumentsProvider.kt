@@ -1,14 +1,18 @@
 package io.github.mbaliga.fylz.storage
 
+import android.content.ContentResolver
 import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.graphics.Bitmap
 import android.graphics.Point
 import android.media.MediaMetadataRetriever
+import android.os.Binder
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
@@ -97,9 +101,16 @@ class FylzFilesDocumentsProvider : DocumentsProvider() {
         if (!parent.isDirectory) throw FileNotFoundException("$parentDocumentId is not a directory")
         val cursor = MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION)
         val rootId = rootIdOf(parentDocumentId)
-        // listFiles() returns null on an unreadable directory rather than throwing; treat that as
-        // an empty folder so the browser shows "This folder is empty" instead of crashing.
-        parent.listFiles().orEmpty().forEach { child ->
+        val children = parent.listFiles()
+        if (children == null) {
+            // An unreadable directory, not an empty one. The browser still gets a cursor without
+            // rows; file operations see the error and stop (DocNode.children).
+            cursor.extras = Bundle().apply {
+                putString(DocumentsContract.EXTRA_ERROR, "This folder cannot be read.")
+            }
+            return cursor
+        }
+        children.forEach { child ->
             addDocumentRow(cursor, documentIdFor(rootId, rootDirectory(rootId), child), child)
         }
         return cursor
@@ -173,10 +184,19 @@ class FylzFilesDocumentsProvider : DocumentsProvider() {
         sourceDocumentId: String,
         sourceParentDocumentId: String,
         targetParentDocumentId: String,
-    ): String {
+    ): String = moveFile(sourceDocumentId, targetParentDocumentId, name = null)
+
+    /** One rename on disk: the item is either in its old place or whole in the new one. */
+    @Throws(FileNotFoundException::class)
+    private fun moveFile(sourceDocumentId: String, targetParentDocumentId: String, name: String?): String {
         val source = resolveFile(sourceDocumentId)
         val targetParent = resolveFile(targetParentDocumentId)
-        val target = File(targetParent, source.name)
+        val sourcePath = source.canonicalPath
+        val targetParentPath = targetParent.canonicalPath
+        if (targetParentPath == sourcePath || targetParentPath.startsWith(sourcePath + File.separatorChar)) {
+            throw FileNotFoundException("A folder cannot be placed inside itself")
+        }
+        val target = File(targetParent, if (name == null) source.name else sanitizeDisplayName(name))
         if (target.exists()) throw FileNotFoundException("${target.name} already exists at the destination")
         // renameTo only succeeds within one filesystem; a cross-volume move is left to the
         // caller's verified copy-then-delete path (see docs/product/preview-and-recycle-bin-contract.md
@@ -186,6 +206,27 @@ class FylzFilesDocumentsProvider : DocumentsProvider() {
         }
         val rootId = rootIdOf(targetParentDocumentId)
         return documentIdFor(rootId, rootDirectory(rootId), target)
+    }
+
+    /**
+     * Two things the documents contract has no call for: a move that also renames, so an item never
+     * has to pass through a temporary name, and setting a file's date. Only Fylz itself may ask.
+     */
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        val handled = super.call(method, arg, extras)
+        if (method != METHOD_MOVE_AS && method != METHOD_SET_LAST_MODIFIED) return handled
+        if (Binder.getCallingUid() != Process.myUid()) throw SecurityException("$method is not available")
+        requireNotNull(arg) { "A document id is required." }
+        requireNotNull(extras) { "$method needs its details." }
+        return Bundle().apply {
+            if (method == METHOD_MOVE_AS) {
+                val targetParent = requireNotNull(extras.getString(EXTRA_TARGET_PARENT_ID))
+                val name = requireNotNull(extras.getString(EXTRA_NAME))
+                putString(EXTRA_DOCUMENT_ID, moveFile(arg, targetParent, name))
+            } else {
+                putBoolean(EXTRA_DONE, resolveFile(arg).setLastModified(extras.getLong(EXTRA_LAST_MODIFIED)))
+            }
+        }
     }
 
     override fun openDocumentThumbnail(
@@ -373,6 +414,14 @@ class FylzFilesDocumentsProvider : DocumentsProvider() {
         private const val TAG = "FylzFilesProvider"
         private const val THUMBNAIL_CACHE_DIR = "video-thumbnails"
 
+        internal const val METHOD_MOVE_AS = "fylz:moveAs"
+        internal const val METHOD_SET_LAST_MODIFIED = "fylz:setLastModified"
+        private const val EXTRA_TARGET_PARENT_ID = "targetParentId"
+        private const val EXTRA_NAME = "name"
+        private const val EXTRA_DOCUMENT_ID = "documentId"
+        private const val EXTRA_LAST_MODIFIED = "lastModified"
+        private const val EXTRA_DONE = "done"
+
         /** Must match the authority declared in `src/full/AndroidManifest.xml`. */
         const val AUTHORITY: String = "io.github.mbaliga.fylz.files"
 
@@ -440,6 +489,33 @@ class FylzFilesDocumentsProvider : DocumentsProvider() {
                 removable = false,
                 readOnly = false,
             )
+        }
+
+        /**
+         * Moves [source] into [targetParent] as [name] in one step. Both must be this provider's
+         * uris. Throws when the item was not moved.
+         */
+        internal fun moveAs(
+            resolver: ContentResolver,
+            source: android.net.Uri,
+            targetParent: android.net.Uri,
+            name: String,
+        ): android.net.Uri? {
+            val extras = Bundle().apply {
+                putString(EXTRA_TARGET_PARENT_ID, DocumentsContract.getDocumentId(targetParent))
+                putString(EXTRA_NAME, name)
+            }
+            val documentId = resolver.call(AUTHORITY, METHOD_MOVE_AS, DocumentsContract.getDocumentId(source), extras)
+                ?.getString(EXTRA_DOCUMENT_ID)
+                ?: return null
+            return DocumentsContract.buildDocumentUriUsingTree(targetParent, documentId)
+        }
+
+        /** Sets the modified date of [document], one of this provider's uris. False when Android refuses. */
+        internal fun setLastModified(resolver: ContentResolver, document: android.net.Uri, millis: Long): Boolean {
+            val extras = Bundle().apply { putLong(EXTRA_LAST_MODIFIED, millis) }
+            return resolver.call(AUTHORITY, METHOD_SET_LAST_MODIFIED, DocumentsContract.getDocumentId(document), extras)
+                ?.getBoolean(EXTRA_DONE, false) == true
         }
 
         /** Builds the tree URI this provider serves for a given root id. */

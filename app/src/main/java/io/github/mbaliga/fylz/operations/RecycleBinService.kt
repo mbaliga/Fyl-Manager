@@ -15,8 +15,9 @@ import kotlin.coroutines.coroutineContext
 /**
  * Implements non-destructive deletion for Storage Access Framework providers.
  *
- * Fylz never falls back to permanent deletion. A recycle operation succeeds only after the item is
- * copied into a writable recycle root, verified, and durably recorded before the original is removed.
+ * Fylz never falls back to permanent deletion. An item on the same storage as its recycle root is
+ * moved there by a rename, which needs no space. Any other is copied, verified in full and durably
+ * recorded before the original is removed.
  */
 class RecycleBinService(
     private val context: Context,
@@ -24,6 +25,8 @@ class RecycleBinService(
     private val journal: OperationJournal = OperationJournal(context),
 ) {
     private val resolver: ContentResolver get() = context.contentResolver
+    private val copier get() = DocumentCopier(resolver)
+    private val mover get() = DocumentMover(resolver)
 
     private data class RestorePlan(
         val requestedName: String,
@@ -60,6 +63,9 @@ class RecycleBinService(
         require(recycleRoot.isDirectory && recycleRoot.canWrite) {
             "The selected provider cannot write to its Fylz recycle location."
         }
+        require(!source.isDirectory || !DeviceStorage.isSameOrInside(resolver, recycleRoot.uri, source.uri)) {
+            "${source.name} holds the recycle bin, so it cannot be moved into it."
+        }
         recycleNode(source, sourceUri, originalParentUri, recycleRoot, journaled = true)
     }
 
@@ -75,8 +81,8 @@ class RecycleBinService(
         originalParentUri: Uri?,
         recycleRoot: DocNode,
         journaled: Boolean,
+        displayName: String = source.name,
     ): RecycleRecord {
-        val displayName = source.name
         val sourceSize = source.size
         var operation = FileOperation(
             type = FileOperationType.RECYCLE,
@@ -110,36 +116,64 @@ class RecycleBinService(
             // guaranteed complete. From then on nothing below may delete it.
             var keepCopy = false
 
-            try {
-                val recycled = copyDocument(source, container, displayName)
-                val record = RecycleRecord(
-                    itemId = itemId,
-                    originalUri = sourceUri,
-                    recycledUri = recycled.uri,
-                    originalParentUri = originalParentUri,
-                    originalDisplayName = displayName,
-                    providerAuthority = sourceUri.authority,
-                    sizeBytes = sourceSize,
-                    recycledAtMillis = System.currentTimeMillis(),
-                    containerUri = container.uri,
-                )
+            fun recordAt(recycledUri: Uri) = RecycleRecord(
+                itemId = itemId,
+                originalUri = sourceUri,
+                recycledUri = recycledUri,
+                originalParentUri = originalParentUri,
+                originalDisplayName = displayName,
+                providerAuthority = sourceUri.authority,
+                sizeBytes = sourceSize,
+                recycledAtMillis = System.currentTimeMillis(),
+                containerUri = container.uri,
+            )
 
-                store.put(record)
-                recordStored = true
-                if (!source.delete(resolver)) {
-                    // A refused file is untouched, so its copy can go. A folder may have lost some of
-                    // its contents before the refusal.
-                    keepCopy = source.isDirectory
-                    error("The item was copied to the recycle bin, but the provider refused to remove the original.")
+            try {
+                var record: RecycleRecord? = null
+                if (mover.canMove(source, container)) {
+                    // Recorded before the move, under the place it is about to have: if the app stops
+                    // right after the rename, the bin still knows the item.
+                    val expected = DocumentsContract.buildDocumentUriUsingTree(
+                        container.uri,
+                        "${container.documentId}/$displayName",
+                    )
+                    val planned = recordAt(expected)
+                    store.put(planned)
+                    recordStored = true
+                    val moved = try {
+                        mover.move(source, container, displayName)
+                    } catch (failure: Throwable) {
+                        // Unless the original is seen to be in place, the bin may hold the only one.
+                        keepCopy = runCatching { source.refresh(resolver) }.getOrNull() == null
+                        throw failure
+                    }
+                    if (moved != null) {
+                        keepCopy = true
+                        record = if (moved.uri == expected) planned else recordAt(moved.uri).also(store::put)
+                    }
                 }
-                keepCopy = true
+                if (record == null) {
+                    val copy = copier.copy(source, container, displayName)
+                    copier.requireSourceUnchanged(copy)
+                    record = recordAt(copy.node.uri)
+                    store.put(record)
+                    recordStored = true
+                    if (!source.delete(resolver)) {
+                        // A file that is still there is untouched, so its copy can go. A folder may have
+                        // lost some of its contents before the refusal.
+                        keepCopy = source.isDirectory ||
+                            runCatching { source.refresh(resolver) }.getOrNull() == null
+                        error("The item was copied to the recycle bin, but the provider refused to remove the original.")
+                    }
+                    keepCopy = true
+                }
 
                 if (journaled) {
                     operation = operation.copy(
                         state = OperationState.SUCCEEDED,
                         items = operation.items.map {
                             it.copy(
-                                destination = recycled.uri,
+                                destination = record.recycledUri,
                                 completedBytes = sourceSize ?: it.completedBytes,
                                 state = OperationState.SUCCEEDED,
                             )
@@ -249,9 +283,30 @@ class RecycleBinService(
             )
             journal.put(operation)
 
-            val staged = copyDocument(recycled, destination, plan.stagingName)
+            val moved = moveOut(recycled, destination, plan)
+            if (moved != null) {
+                forgetRestored(record)
+                journal.put(
+                    operation.copy(
+                        state = OperationState.SUCCEEDED,
+                        items = operation.items.map {
+                            it.copy(
+                                destination = moved.uri,
+                                completedBytes = record.sizeBytes ?: it.completedBytes,
+                                state = OperationState.SUCCEEDED,
+                            )
+                        },
+                        updatedAtMillis = System.currentTimeMillis(),
+                    ),
+                )
+                return@withContext moved.uri
+            }
+
+            val copy = copier.copy(recycled, destination, plan.stagingName, plan.requestedName)
+            val staged = copy.node
             var destinationFinalized = false
             try {
+                copier.requireSourceUnchanged(copy)
                 // On a failed finalize (rename/replace), the recycle record must stay exactly as
                 // it was: the recycled copy is still there, still restorable, and this throws
                 // rather than reporting success.
@@ -260,10 +315,7 @@ class RecycleBinService(
                 check(recycled.delete(resolver)) {
                     "The item was restored, but the provider refused to remove the recycle copy."
                 }
-                // The <uuid> container DocumentFile.fromSingleUri's null parentFile used to leak
-                // (defect 1): now tracked explicitly and removed once it's empty.
-                record.containerUri?.let { DocNode.load(resolver, it)?.delete(resolver) }
-                store.remove(itemId)
+                forgetRestored(record)
 
                 journal.put(
                     operation.copy(
@@ -305,6 +357,30 @@ class RecycleBinService(
             )
             throw failure
         }
+    }
+
+    /** Takes an item back out of the bin by a rename. Null means that it has to be copied instead. */
+    private suspend fun moveOut(recycled: DocNode, destination: DocNode, plan: RestorePlan): DocNode? {
+        val existing = plan.existing ?: return mover.move(recycled, destination, plan.requestedName)
+        if (!mover.canMove(recycled, destination)) return null
+        return replaceWithRecycleFallback(destination, existing, destination.uri) {
+            mover.move(recycled, destination, plan.requestedName)
+                ?: error("The provider refused to move ${recycled.name}.")
+        }
+    }
+
+    /**
+     * Drops a restored item's record and its `<uuid>` container, which `DocumentFile.fromSingleUri`'s
+     * null `parentFile` used to leak (defect 1). The container goes only when it is seen to be empty.
+     */
+    private fun forgetRestored(record: RecycleRecord) {
+        runCatching {
+            record.containerUri
+                ?.let { DocNode.load(resolver, it) }
+                ?.takeIf { it.children(resolver).isEmpty() }
+                ?.delete(resolver)
+        }
+        store.remove(record.itemId)
     }
 
     suspend fun permanentlyDelete(
@@ -432,8 +508,9 @@ class RecycleBinService(
             val newContainer = recycleRoot.createChild(resolver, DocumentsContract.Document.MIME_TYPE_DIR, record.itemId)
             var recordMoved = false
             try {
-                val moved = copyDocument(recycled, newContainer, record.originalDisplayName)
-                store.put(record.copy(recycledUri = moved.uri, containerUri = newContainer.uri))
+                val copy = copier.copy(recycled, newContainer, record.originalDisplayName)
+                copier.requireSourceUnchanged(copy)
+                store.put(record.copy(recycledUri = copy.node.uri, containerUri = newContainer.uri))
                 // The record points at the new copy now, so a failure from here on must not remove it.
                 recordMoved = true
                 check(recycled.delete(resolver)) {
@@ -457,94 +534,46 @@ class RecycleBinService(
      * nothing left to recover.
      *
      * 1. Rename the existing item aside to `.fylz-replaced-<uuid>-<name>`.
-     * 2. Rename the staged item into place.
+     * 2. Run [place], which puts the replacement under the requested name and returns it.
      * 3. Recycle the aside item into `destinationRoot`'s `.fylz-trash` if it has one (so the
      *    replaced version is still restorable), otherwise delete it -- the user explicitly chose
-     *    Replace, so no recycle bin at that root is not itself a reason to refuse.
+     *    Replace, so no recycle bin at that root is not itself a reason to refuse. An item that
+     *    should have been recycled but could not be is kept next to its replacement instead.
      * 4. If step 2 fails, rename the aside item back and report the failure; nothing is lost.
      */
     suspend fun replaceWithRecycleFallback(
         destinationRoot: DocNode,
         existing: DocNode,
-        staged: DocNode,
-        requestedName: String,
         originalParentUri: Uri?,
+        place: suspend () -> DocNode,
     ): DocNode = withContext(Dispatchers.IO) {
         val aside = existing.rename(resolver, ".fylz-replaced-${UUID.randomUUID()}-${existing.name}")
         val finalNode = try {
-            staged.rename(resolver, requestedName)
-        } catch (failure: Exception) {
-            runCatching { aside.rename(resolver, existing.name) }
+            place()
+        } catch (failure: Throwable) {
+            val back = runCatching { aside.rename(resolver, existing.name) }.getOrNull()
+            if (failure is CancellationException) throw failure
             throw IllegalStateException(
-                "The replacement data is safe, but the provider could not restore the requested " +
-                    "name. It remains as ${staged.name}.",
+                if (back?.name == existing.name) {
+                    "${existing.name} could not be replaced. Nothing was changed."
+                } else {
+                    "${existing.name} could not be replaced. It is kept in the same folder as ${(back ?: aside).name}."
+                },
                 failure,
             )
         }
-        val recycleRoot = findRecycleRoot(destinationRoot)
-        if (recycleRoot != null) {
-            runCatching { recycleNode(aside, aside.uri, originalParentUri, recycleRoot, journaled = false) }
-                .onFailure { aside.refresh(resolver)?.delete(resolver) }
-        } else {
-            aside.delete(resolver)
+        try {
+            val recycleRoot = findRecycleRoot(destinationRoot)
+            if (recycleRoot == null) {
+                aside.delete(resolver)
+            } else {
+                recycleNode(aside, aside.uri, originalParentUri, recycleRoot, journaled = false, displayName = existing.name)
+            }
+        } catch (failure: Throwable) {
+            runCatching { aside.refresh(resolver)?.rename(resolver, uniqueName(destinationRoot, existing.name)) }
+            if (failure is CancellationException) throw failure
         }
         finalNode
-    }
-
-    private suspend fun copyDocument(
-        source: DocNode,
-        destinationDirectory: DocNode,
-        requestedName: String,
-    ): DocNode {
-        coroutineContext.ensureActive()
-        if (source.isDirectory) {
-            val directory = destinationDirectory.createChild(resolver, DocumentsContract.Document.MIME_TYPE_DIR, requestedName)
-            try {
-                source.children(resolver).forEach { child ->
-                    copyDocument(child, directory, child.name)
-                }
-                return directory
-            } catch (failure: Throwable) {
-                directory.delete(resolver)
-                throw failure
-            }
-        }
-
-        val target = destinationDirectory.createChild(resolver, source.mimeType, requestedName)
-        try {
-            val input = resolver.openInputStream(source.uri) ?: error("Unable to read $requestedName.")
-            val output = resolver.openOutputStream(target.uri, "w") ?: error("Unable to write $requestedName.")
-            input.use { sourceStream ->
-                output.use { targetStream ->
-                    val buffer = ByteArray(COPY_BUFFER_BYTES)
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val count = sourceStream.read(buffer)
-                        if (count < 0) break
-                        targetStream.write(buffer, 0, count)
-                    }
-                    targetStream.flush()
-                }
-            }
-            val written = target.refresh(resolver) ?: error("$requestedName was written but has already vanished.")
-            // Every file at every depth, not only the item itself: a folder has no size to compare,
-            // so a truncated file inside one would otherwise go unnoticed and the original be deleted.
-            verifyCopy(source, written)
-            return written
-        } catch (failure: Throwable) {
-            target.delete(resolver)
-            throw failure
-        }
-    }
-
-    private fun verifyCopy(source: DocNode, target: DocNode) {
-        val expected = source.size
-        val actual = target.size
-        if (expected != null && actual != null) {
-            check(expected == actual) {
-                "Copy verification failed: expected $expected bytes, wrote $actual bytes."
-            }
-        }
     }
 
     private suspend fun finalizeRestore(
@@ -554,7 +583,9 @@ class RecycleBinService(
         destinationUri: Uri,
     ): DocNode {
         val existing = plan.existing ?: return staged
-        return replaceWithRecycleFallback(destinationRoot, existing, staged, plan.requestedName, destinationUri)
+        return replaceWithRecycleFallback(destinationRoot, existing, destinationUri) {
+            staged.rename(resolver, plan.requestedName)
+        }
     }
 
     private fun resolveRestorePlan(

@@ -52,6 +52,11 @@ data class OperationItem(
      * can delete exactly this document -- and nothing else -- for an item a dead process left
      * mid-copy. Cleared once the item reaches a terminal state. */
     val stagingUri: Uri? = null,
+    /** While a batch rename runs: the name this item is parked under and the name it is to get.
+     * Recorded before the first rename, so [OperationRunner.recover] can give a file that a dead
+     * process left under its parked name a real one again. Cleared once it has one. */
+    val parkedName: String? = null,
+    val targetName: String? = null,
 )
 
 data class FileOperation(

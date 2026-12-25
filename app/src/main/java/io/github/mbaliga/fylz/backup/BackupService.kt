@@ -3,7 +3,9 @@ package io.github.mbaliga.fylz.backup
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import io.github.mbaliga.fylz.operations.DeviceStorage
 import io.github.mbaliga.fylz.operations.DocNode
+import io.github.mbaliga.fylz.operations.FolderListingException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -51,7 +53,12 @@ class BackupService(
         if (sameDocument(source.uri, destination.uri)) {
             return@withContext finish(run, BackupRunStatus.FAILED, "Source and backup destination must be different folders.")
         }
-        if (containsDocument(source, destination.uri)) {
+        val destinationInsideSource = try {
+            containsDocument(source, destination.uri)
+        } catch (failure: Exception) {
+            return@withContext finish(run, BackupRunStatus.FAILED, failure.message ?: "The source folder could not be read.")
+        }
+        if (destinationInsideSource) {
             return@withContext finish(
                 run,
                 BackupRunStatus.FAILED,
@@ -126,7 +133,11 @@ class BackupService(
             finish(
                 run = run,
                 status = BackupRunStatus.SUCCEEDED,
-                message = "Backed up ${state.fileCount} files.",
+                message = "Backed up ${state.fileCount} files." + if (state.closedFolders.isEmpty()) {
+                    ""
+                } else {
+                    " Android does not let apps read ${state.closedFolders.joinToString(" and ")}, so what is in there is not included."
+                },
                 snapshotId = snapshot.id,
             )
         } catch (cancelled: CancellationException) {
@@ -217,6 +228,7 @@ class BackupService(
                     if (actual.bytes != entry.sizeBytes || actual.sha256 != entry.sha256) {
                         error("Backup file verification failed for ${entry.relativePath}.")
                     }
+                    DeviceStorage.keepDate(resolver, target, entry.lastModifiedMillis)
                     restoredFiles += 1
                     restoredBytes += actual.bytes
                 }
@@ -290,7 +302,8 @@ class BackupService(
                 sha256 = null,
                 lastModifiedMillis = source.lastModified?.takeIf { it > 0L },
             )
-            source.children(resolver).sortedBy { it.name.lowercase(Locale.ROOT) }.forEach { child ->
+            val children = sourceChildren(source) { state.closedFolders += relativePath }
+            children.sortedBy { it.name.lowercase(Locale.ROOT) }.forEach { child ->
                 val childName = validatedSourceName(child)
                 copyIntoSnapshot(
                     source = child,
@@ -314,6 +327,7 @@ class BackupService(
             if (targetLength != null && targetLength != result.bytes) {
                 error("Provider reported an incomplete copy for $relativePath.")
             }
+            DeviceStorage.keepDate(resolver, target, source.lastModified)
             state.fileCount += 1
             state.totalBytes += result.bytes
             state.entries += BackupManifestEntry(
@@ -463,7 +477,7 @@ class BackupService(
                 "Source folder nesting exceeds the backup safety limit."
             }
             if (!current.isDirectory) continue
-            current.children(resolver).forEach { child ->
+            sourceChildren(current).forEach { child ->
                 visited += 1
                 require(visited <= BackupManifestPolicy.MAX_ENTRIES) {
                     "Source folder contains too many entries for one backup."
@@ -472,6 +486,19 @@ class BackupService(
             }
         }
         return false
+    }
+
+    /**
+     * A source folder's contents. One that cannot be read in full stops the backup, except the two
+     * folders that Android closes to every app: those are left out and named in the result.
+     */
+    private fun sourceChildren(folder: DocNode, onClosed: () -> Unit = {}): List<DocNode> = try {
+        folder.children(resolver)
+    } catch (failure: FolderListingException) {
+        val path = DeviceStorage.placeOf(folder.uri)?.path
+        if (CLOSED_BY_ANDROID.none { it.equals(path, ignoreCase = true) }) throw failure
+        onClosed()
+        emptyList()
     }
 
     private fun sameDocument(first: Uri, second: Uri): Boolean {
@@ -551,6 +578,7 @@ class BackupService(
     private data class CopyState(
         val entries: MutableList<BackupManifestEntry> = mutableListOf(),
         val normalizedPaths: MutableSet<String> = mutableSetOf(),
+        val closedFolders: MutableList<String> = mutableListOf(),
         var fileCount: Int = 0,
         var directoryCount: Int = 0,
         var totalBytes: Long = 0L,
@@ -558,6 +586,8 @@ class BackupService(
 
     private companion object {
         const val DIRECTORY = DocumentsContract.Document.MIME_TYPE_DIR
+
+        val CLOSED_BY_ANDROID = listOf("Android/data", "Android/obb")
 
         /** Neutral on purpose: some providers add an extension to match a specific type. */
         const val FILE = "application/octet-stream"

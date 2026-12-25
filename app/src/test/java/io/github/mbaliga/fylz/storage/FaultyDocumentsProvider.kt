@@ -3,6 +3,7 @@ package io.github.mbaliga.fylz.storage
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.graphics.Point
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -37,8 +38,18 @@ class FaultyDocumentsProvider : DocumentsProvider() {
     var refuseRenameAtCall: Int? = null
     private var renameCallCount = 0
 
+    /** When set, hears the number of every [renameDocument] call first, and can throw to refuse it. */
+    var onRename: ((call: Int) -> Unit)? = null
+
     /** When true, [deleteDocument] throws instead of delegating. */
     var refuseDelete: Boolean = false
+
+    /** When true, [moveDocument] throws, so the caller has to copy even inside one storage. */
+    var refuseMove: Boolean = false
+
+    /** When set, stands between the real child listing and the caller: it can throw, report an
+     * error or loading in the cursor's extras, or drop rows. Gets the parent's document id. */
+    var onList: ((parentDocumentId: String, listing: Cursor) -> Cursor)? = null
 
     /** When true, [createDocument] throws instead of delegating. */
     var refuseCreate: Boolean = false
@@ -119,7 +130,10 @@ class FaultyDocumentsProvider : DocumentsProvider() {
         parentDocumentId: String,
         projection: Array<out String>?,
         sortOrder: String?,
-    ): Cursor = real.queryChildDocuments(parentDocumentId, projection, sortOrder)
+    ): Cursor {
+        val listing = real.queryChildDocuments(parentDocumentId, projection, sortOrder)
+        return onList?.invoke(parentDocumentId, listing) ?: listing
+    }
 
     override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean =
         real.isChildDocument(parentDocumentId, documentId)
@@ -146,6 +160,7 @@ class FaultyDocumentsProvider : DocumentsProvider() {
 
     override fun renameDocument(documentId: String, displayName: String): String {
         renameCallCount += 1
+        onRename?.invoke(renameCallCount)
         if (refuseRename || renameCallCount == refuseRenameAtCall) {
             throw FileNotFoundException("simulated: rename refused for $documentId")
         }
@@ -156,7 +171,34 @@ class FaultyDocumentsProvider : DocumentsProvider() {
         sourceDocumentId: String,
         sourceParentDocumentId: String,
         targetParentDocumentId: String,
-    ): String = real.moveDocument(sourceDocumentId, sourceParentDocumentId, targetParentDocumentId)
+    ): String {
+        refuseMoveIfAsked(sourceDocumentId)
+        return real.moveDocument(sourceDocumentId, sourceParentDocumentId, targetParentDocumentId)
+    }
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method != FylzFilesDocumentsProvider.METHOD_MOVE_AS &&
+            method != FylzFilesDocumentsProvider.METHOD_SET_LAST_MODIFIED
+        ) {
+            return super.call(method, arg, extras)
+        }
+        if (method == FylzFilesDocumentsProvider.METHOD_MOVE_AS) refuseMoveIfAsked(arg.orEmpty())
+        return real.call(method, arg, extras)
+    }
+
+    /**
+     * On disk a move is a rename that also takes the item out of its folder. So a refused rename
+     * and a refused delete refuse it too, and it counts towards an armed [refuseRenameAtCall].
+     */
+    private fun refuseMoveIfAsked(documentId: String) {
+        val refusedCall = refuseRenameAtCall?.let { call ->
+            renameCallCount += 1
+            renameCallCount == call
+        } ?: false
+        if (refuseMove || refuseDelete || refuseRename || refusedCall) {
+            throw FileNotFoundException("simulated: move refused for $documentId")
+        }
+    }
 
     override fun openDocumentThumbnail(
         documentId: String,

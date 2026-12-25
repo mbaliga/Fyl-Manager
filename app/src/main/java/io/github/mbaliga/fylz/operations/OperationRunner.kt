@@ -124,8 +124,12 @@ class OperationRunner(private val scope: CoroutineScope) {
          * safe retry. An item that reached `NEEDS_ATTENTION` any other way (for example
          * `MOVE_SOURCE_DELETE_PENDING`) is untouched: that has its own recovery action
          * (`FileOperationService.finishMoveCleanup`).
+         *
+         * A batch rename that was cut short gets every file its real name back; see
+         * [BatchRenameRecovery].
          */
         suspend fun recover(journal: OperationJournal, resolver: ContentResolver) = withContext(Dispatchers.IO) {
+            BatchRenameRecovery.recover(journal, resolver)
             journal.list()
                 .filter { it.type == FileOperationType.COPY || it.type == FileOperationType.MOVE }
                 .forEach { operation ->

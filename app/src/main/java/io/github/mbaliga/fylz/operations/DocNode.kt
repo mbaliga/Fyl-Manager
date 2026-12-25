@@ -29,22 +29,44 @@ data class DocNode(
     val flags: Int,
     val isDirectory: Boolean,
 ) {
-    /** Lists every child in one cursor pass. Child URIs are built from this node's own [uri], so
-     * they carry the same tree as this node -- never a bare document URI. */
+    /**
+     * Lists every child in one cursor pass. Child URIs are built from this node's own [uri], so
+     * they carry the same tree as this node -- never a bare document URI.
+     *
+     * Either the whole listing or a [FolderListingException], never a shortened list: callers
+     * delete originals on the strength of it. A provider that is still loading gets a few seconds
+     * to finish, so this may block and belongs off the main thread.
+     */
     fun children(resolver: ContentResolver): List<DocNode> {
         require(isDirectory) { "$name is not a directory" }
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(uri, documentId)
-        val result = mutableListOf<DocNode>()
+        repeat(LOADING_ATTEMPTS) { attempt ->
+            if (attempt > 0) Thread.sleep(LOADING_WAIT_MILLIS)
+            listOnce(resolver, childrenUri)?.let { return it }
+        }
+        throw FolderListingException("$name is still loading. Try again in a moment.")
+    }
+
+    /** Null while the provider says that it is still loading. */
+    private fun listOnce(resolver: ContentResolver, childrenUri: Uri): List<DocNode>? {
+        val failed = "Unable to read everything in $name. Nothing in it was changed."
         // See the note on load(): the classic (selection, selectionArgs, sortOrder) query
         // overload throws from DocumentsProvider's base class; this goes through the modern one.
-        resolver.query(childrenUri, PROJECTION, null as android.os.Bundle?, null)?.use { cursor ->
+        val cursor = resolver.query(childrenUri, PROJECTION, null as android.os.Bundle?, null)
+            ?: throw FolderListingException(failed)
+        return cursor.use {
+            val extras: android.os.Bundle? = cursor.extras
+            if (extras?.getString(DocumentsContract.EXTRA_ERROR) != null) throw FolderListingException(failed)
+            if (extras?.getBoolean(DocumentsContract.EXTRA_LOADING, false) == true) return@use null
+            val result = mutableListOf<DocNode>()
             while (cursor.moveToNext()) {
-                val childId = cursor.getString(cursor.columnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID))
+                val childId: String? = cursor.getString(cursor.columnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID))
+                if (childId == null) throw FolderListingException(failed)
                 val childUri = DocumentsContract.buildDocumentUriUsingTree(uri, childId)
                 result += fromCursor(childUri, cursor)
             }
+            result
         }
-        return result
     }
 
     /** Creates a child document and reads it back as a [DocNode]. */
@@ -92,6 +114,9 @@ data class DocNode(
     fun refresh(resolver: ContentResolver): DocNode? = load(resolver, uri)
 
     companion object {
+        private const val LOADING_ATTEMPTS = 20
+        private const val LOADING_WAIT_MILLIS = 250L
+
         private val PROJECTION = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -149,3 +174,6 @@ data class DocNode(
         }
     }
 }
+
+/** A folder's contents could not be read in full, so nothing may be concluded from them. */
+class FolderListingException(message: String) : IllegalStateException(message)

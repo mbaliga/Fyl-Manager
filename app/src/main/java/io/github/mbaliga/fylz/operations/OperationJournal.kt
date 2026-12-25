@@ -98,7 +98,9 @@ class OperationJournal(context: Context) {
                         .put("completedBytes", item.completedBytes)
                         .put("state", item.state.name)
                         .put("errorCode", item.errorCode)
-                        .put("stagingUri", item.stagingUri?.toString()),
+                        .put("stagingUri", item.stagingUri?.toString())
+                        .put("parkedName", item.parkedName)
+                        .put("targetName", item.targetName),
                 )
             }
             root.put(
@@ -146,6 +148,8 @@ class OperationJournal(context: Context) {
                                     stagingUri = item.optString("stagingUri")
                                         .takeIf(String::isNotBlank)
                                         ?.let(Uri::parse),
+                                    parkedName = item.optString("parkedName").takeIf(String::isNotBlank),
+                                    targetName = item.optString("targetName").takeIf(String::isNotBlank),
                                 ),
                             )
                         }
