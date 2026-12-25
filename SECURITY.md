@@ -45,14 +45,13 @@ Maintainers will acknowledge a complete report, assess impact, work on a fix, an
 
 ## Current security posture
 
-The foundation:
+Fylz:
 
-- uses SAF-scoped, user-selected URI permissions;
-- requests no network, legacy external-storage, or all-files permission;
-- disables cleartext traffic;
-- bounds initial text previews;
-- excludes sensitive work directories from Android backup;
-- validates ZIP extraction paths and rejects extracted symlinks;
-- stores no model/API credentials because remote connectors are not yet implemented.
-
-The current archive service is staged, not declared production-ready. Additional size/ratio/count limits, fuzz/malformed fixtures, cancellation tests, and password-lifetime hardening are required before the archive UI is released.
+- asks for All files access, because it is a file manager, and works with single folder grants when that is declined;
+- uses the network only for locations the user added and for an AI proposal the user approved, over HTTPS, SSH or signed SMB 2/3; cleartext HTTP is disabled;
+- accepts an SFTP server only when its host key matches the fingerprint saved with the location;
+- stores network passwords and keys encrypted with a key held in Android Keystore, and does not keep the AI key;
+- contains no analytics or advertising SDK, and removes ML Kit's usage reporting;
+- keeps all of its data out of Android cloud backup;
+- bounds previews and archive work by size, entry count, depth and compression ratio, validates extraction paths and rejects symbolic links;
+- keeps its tool screens closed to other apps.

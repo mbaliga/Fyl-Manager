@@ -201,6 +201,16 @@ private fun OperationHistoryCard(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+                if (operation.state == OperationState.INTERRUPTED) {
+                    Text(
+                        if (operation.type == FileOperationType.RENAME) {
+                            "Fylz closed before this rename finished. No file was left with a temporary name."
+                        } else {
+                            "Fylz closed before this finished. Any partial copy was safely removed; retry starts it fresh."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 operation.items.mapNotNull { it.errorCode }.distinct().takeIf { it.isNotEmpty() }?.let { codes ->
                     Text(
                         codes.joinToString(),
@@ -236,6 +246,7 @@ private fun OperationState.presentation(): StatePresentation = when (this) {
     OperationState.FAILED -> StatePresentation("Failed", Icons.Outlined.ErrorOutline)
     OperationState.CANCELLED -> StatePresentation("Cancelled", Icons.Outlined.Cancel)
     OperationState.NEEDS_ATTENTION -> StatePresentation("Needs attention", Icons.Outlined.WarningAmber)
+    OperationState.INTERRUPTED -> StatePresentation("Interrupted", Icons.Outlined.WarningAmber)
 }
 
 private fun FileOperationType.label(): String = name
@@ -251,4 +262,5 @@ private val dismissibleStates = setOf(
     OperationState.FAILED,
     OperationState.CANCELLED,
     OperationState.NEEDS_ATTENTION,
+    OperationState.INTERRUPTED,
 )

@@ -1,7 +1,10 @@
 package io.github.mbaliga.fylz.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -87,6 +90,15 @@ fun BackupOverlay(modifier: Modifier = Modifier) {
         runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
     }
 
+    // Only the progress notification depends on the answer, so a refusal changes nothing else.
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    fun askForNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!granted) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
     val sourcePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             persist(uri)
@@ -155,8 +167,15 @@ fun BackupOverlay(modifier: Modifier = Modifier) {
             },
             onDeleteSnapshot = { deleteSnapshot = it },
             onDeletePlan = { plan ->
-                scheduler.cancel(plan.id)
-                store.removePlan(plan.id)
+                if (store.removePlan(plan.id)) {
+                    scheduler.cancel(plan.id)
+                } else {
+                    Toast.makeText(
+                        context,
+                        "Delete this plan's backups first, or turn its schedule off in Settings.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
                 refresh()
             },
         )
@@ -173,6 +192,7 @@ fun BackupOverlay(modifier: Modifier = Modifier) {
                 val plan = it.toPlan()
                 store.putPlan(plan)
                 scheduler.schedule(plan)
+                if (plan.enabled && plan.schedule.hasAutomaticTrigger) askForNotifications()
                 editor = null
                 refresh()
             },

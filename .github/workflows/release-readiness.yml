@@ -54,18 +54,73 @@ jobs:
           gradle-version: '8.14.3'
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
-      - name: Test, lint, and build release candidate
+      # On its own, before lint and packaging: some inspector tests assert a time limit, and starving
+      # them of CPU next to R8 made them fail at random.
+      - name: Unit test
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+
+      - name: Upload unit test report on failure
+        if: failure() && hashFiles('app/build/reports/tests/testDebugUnitTest/index.html') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: fylz-release-unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Lint and build release candidate
         run: >-
           gradle --no-daemon --stacktrace
-          :app:testDebugUnitTest
           :app:lintRelease
           :app:assembleRelease
+
+      # Classes that are only looked up by name: R8 once removed them, and every SFTP and SMB connection
+      # failed in release builds while the unit tests passed.
+      - name: Check the shrunk APK
+        run: |
+          set -euo pipefail
+          APK="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          unzip -p "$APK" 'classes*.dex' | strings -n 8 > /tmp/dex-strings.txt
+          for name in \
+            'org/bouncycastle/jcajce/provider/asymmetric/EC$Mappings' \
+            'org/bouncycastle/jcajce/provider/asymmetric/EdEC$Mappings' \
+            'org/bouncycastle/jcajce/provider/asymmetric/edec/KeyFactorySpi' \
+            'net/engio/mbassy/dispatch/HandlerInvocation'; do
+            grep -qF "$name" /tmp/dex-strings.txt || { echo "::error::$name is missing from the release APK"; exit 1; }
+          done
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|launchable-activity)"
+          "$BUILD_TOOLS/aapt2" dump xmltree --file AndroidManifest.xml "$APK" > /tmp/manifest.txt
+          if grep -q TransportBackendDiscovery /tmp/manifest.txt; then
+            echo "::error::ML Kit usage reporting is back in the manifest"; exit 1
+          fi
+          ls -l "$APK"
+
+      # Play refuses 64-bit native libraries that cannot load on devices with 16 KB memory pages.
+      - name: Check native libraries for 16 KB pages
+        run: |
+          set -euo pipefail
+          APK="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          rm -rf /tmp/native && mkdir /tmp/native
+          unzip -q "$APK" 'lib/arm64-v8a/*' 'lib/x86_64/*' -d /tmp/native
+          bad=0
+          while read -r library; do
+            align="$(readelf -lW "$library" | awk '$1 == "LOAD" { print $NF }' | sort -u | tr '\n' ' ')"
+            echo "${library#/tmp/native/} $align"
+            for value in $align; do
+              if [ $((value)) -lt 16384 ]; then echo "::error::${library#/tmp/native/} is aligned to $value"; bad=1; fi
+            done
+          done < <(find /tmp/native -name '*.so' | sort)
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$APK"
+          exit "$bad"
 
       - name: Generate release dependency graph
         run: |
           mkdir -p build/reports
           gradle --no-daemon :app:dependencies --configuration releaseRuntimeClasspath \
             > build/reports/release-runtime-dependencies.txt
+          grep -oE '[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[0-9][A-Za-z0-9_.-]*' build/reports/release-runtime-dependencies.txt \
+            | cut -d: -f1 | sort | uniq -c
 
       - name: Upload unsigned release candidate
         if: hashFiles('app/build/outputs/apk/release/*.apk') != ''

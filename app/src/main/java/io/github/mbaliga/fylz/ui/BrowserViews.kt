@@ -16,7 +16,13 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -401,4 +407,77 @@ internal fun ItemCountFooter(count: Int, modifier: Modifier = Modifier) {
         textAlign = TextAlign.Center,
         modifier = modifier.fillMaxWidth().padding(vertical = 18.dp),
     )
+}
+
+/**
+ * What a folder looks like inside the quick-preview card: how much it holds and, below that, its
+ * contents as pictures. Tapping an item there previews that item.
+ */
+@Composable
+internal fun FolderPreviewBody(
+    entry: FileEntry,
+    loadChildren: (suspend (FileEntry) -> List<FileEntry>)?,
+    onPreview: (FileEntry) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val children by produceState<List<FileEntry>?>(initialValue = null, entry.uri) {
+        value = if (loadChildren == null) emptyList()
+        else withContext(Dispatchers.IO) { runCatching { loadChildren(entry) }.getOrDefault(emptyList()) }
+    }
+    val kids = children
+    Column(modifier.fillMaxSize().padding(top = 60.dp)) {
+        if (kids == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
+            return@Column
+        }
+        val folders = kids.count { it.isDirectory }
+        val files = kids.size - folders
+        val bytes = kids.filterNot { it.isDirectory }.sumOf { it.sizeBytes ?: 0L }
+        Text(
+            when {
+                kids.isEmpty() -> "Empty folder"
+                else -> listOfNotNull(
+                    if (files > 0) (if (files == 1) "1 file" else "$files files") else null,
+                    if (folders > 0) (if (folders == 1) "1 folder" else "$folders folders") else null,
+                    if (bytes > 0) formatStorageBytes(bytes) else null,
+                ).joinToString(" · ")
+            },
+            style = MaterialTheme.typography.labelLarge,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(88.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            items(kids.take(120), key = { it.uri.toString() }) { child ->
+                Column(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .combinedClickable(onClick = { onPreview(child) }, role = Role.Button)
+                        .padding(vertical = 6.dp, horizontal = 4.dp)
+                        .semantics(mergeDescendants = true) { contentDescription = if (child.isDirectory) "Folder ${child.name}" else child.name },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (child.isDirectory) FolderIcon(cards = emptyList(), fanned = false, modifier = Modifier.width(66.dp))
+                    else RichThumb(child, size = 60.dp, height = 74.dp)
+                    Text(
+                        child.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            if (kids.size > 120) item(span = { GridItemSpan(maxLineSpan) }) {
+                Text("+ ${kids.size - 120} more — open the folder to see everything", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+            }
+        }
+    }
 }

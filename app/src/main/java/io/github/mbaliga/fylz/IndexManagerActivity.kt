@@ -7,10 +7,13 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +38,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import io.github.mbaliga.fylz.index.IndexScope
+import io.github.mbaliga.fylz.index.IndexedFile
 import io.github.mbaliga.fylz.index.LocalIndexScheduler
 import io.github.mbaliga.fylz.index.LocalIndexStore
 import io.github.mbaliga.fylz.index.RuleField
@@ -54,18 +60,20 @@ import io.github.mbaliga.fylz.index.SmartCollection
 import io.github.mbaliga.fylz.index.SmartRule
 import io.github.mbaliga.fylz.library.LibraryStore
 import io.github.mbaliga.fylz.ui.theme.FylzTheme
+import io.github.mbaliga.fylz.browse.BrowserPrefs
 import io.github.mbaliga.fylz.model.AccentPreset
-import io.github.mbaliga.fylz.model.ThemeMode
+import kotlinx.coroutines.delay
 
 class IndexManagerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         // FylzTheme, not a bare MaterialTheme. This screen opened in the platform default
         // while the rest of the app was dark — the light-coloured Tools screen inside a
         // dark app that device testing turned up. An activity of Fylz is themed by Fylz.
         setContent {
             FylzTheme(
-                themeMode = ThemeMode.SYSTEM,
+                themeMode = BrowserPrefs(this).themeMode,
                 accentPreset = AccentPreset.MOSS,
                 dynamicColor = true,
             ) { IndexManagerScreen(onClose = ::finish) }
@@ -85,11 +93,33 @@ private fun IndexManagerScreen(onClose: () -> Unit) {
     var results by remember { mutableStateOf(store.query()) }
     var collectionName by remember { mutableStateOf("") }
     var extensionRule by remember { mutableStateOf("") }
+    var collections by remember { mutableStateOf(store.collections()) }
+    var openCollection by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
         scopes = store.scopes()
         state = store.state()
-        results = store.query(query)
+        collections = store.collections()
+        results = store.query(query, openCollection)
+    }
+
+    // A rebuild runs in the background; show its result when it lands instead of on the next visit.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2_000)
+            val latest = store.state()
+            if (latest != state) refresh()
+        }
+    }
+
+    fun open(file: IndexedFile) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(Uri.parse(file.uri), file.mimeType)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            )
+        }.onFailure { Toast.makeText(context, "No app can open this file", Toast.LENGTH_LONG).show() }
     }
 
     fun persist(uri: Uri) {
@@ -183,16 +213,34 @@ private fun IndexManagerScreen(onClose: () -> Unit) {
             item {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it; results = store.query(it) },
+                    onValueChange = { query = it; results = store.query(it, openCollection) },
                     label = { Text("Search local index") },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            items(collections, key = { "collection-${it.id}" }) { collection ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = openCollection == collection.id,
+                        onClick = {
+                            openCollection = collection.id.takeUnless { it == openCollection }
+                            results = store.query(query, openCollection)
+                        },
+                        label = { Text(collection.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = {
+                        store.removeCollection(collection.id)
+                        if (openCollection == collection.id) openCollection = null
+                        refresh()
+                    }) { Icon(Icons.Outlined.Delete, contentDescription = "Remove collection ${collection.name}") }
+                }
+            }
             items(results.take(500), key = { it.uri }) { file ->
-                Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().clickable(enabled = !file.directory) { open(file) }.padding(vertical = 4.dp)) {
                     Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${file.extension.ifBlank { "file" }} · ${file.mimeType}",
+                        if (file.directory) "Folder" else "${file.extension.ifBlank { "file" }} · ${file.mimeType}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -219,6 +267,7 @@ private fun IndexManagerScreen(onClose: () -> Unit) {
                         )
                         collectionName = ""
                         extensionRule = ""
+                        refresh()
                         Toast.makeText(context, "Smart collection saved", Toast.LENGTH_SHORT).show()
                     },
                 ) { Text("Save collection") }

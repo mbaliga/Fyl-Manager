@@ -1,19 +1,24 @@
 package io.github.mbaliga.fylz.storage
 
+import android.content.ContentResolver
 import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.graphics.Bitmap
 import android.graphics.Point
 import android.media.MediaMetadataRetriever
+import android.os.Binder
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
 import android.util.Log
 import android.webkit.MimeTypeMap
+import androidx.annotation.VisibleForTesting
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
@@ -43,6 +48,14 @@ import java.io.IOException
  * this provider simply reports the directories the app can legitimately read.
  */
 class FylzFilesDocumentsProvider : DocumentsProvider() {
+
+    /**
+     * Test seam (P0.0): when set, [volumeRoots] returns this list instead of asking
+     * [StorageManager] for the device's real volumes, so tests can host this provider over a
+     * temporary directory. Production code never sets this.
+     */
+    @VisibleForTesting
+    internal var volumeOverride: List<VolumeDescriptor>? = null
 
     override fun onCreate(): Boolean = true
 
@@ -88,9 +101,16 @@ class FylzFilesDocumentsProvider : DocumentsProvider() {
         if (!parent.isDirectory) throw FileNotFoundException("$parentDocumentId is not a directory")
         val cursor = MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION)
         val rootId = rootIdOf(parentDocumentId)
-        // listFiles() returns null on an unreadable directory rather than throwing; treat that as
-        // an empty folder so the browser shows "This folder is empty" instead of crashing.
-        parent.listFiles().orEmpty().forEach { child ->
+        val children = parent.listFiles()
+        if (children == null) {
+            // An unreadable directory, not an empty one. The browser still gets a cursor without
+            // rows; file operations see the error and stop (DocNode.children).
+            cursor.extras = Bundle().apply {
+                putString(DocumentsContract.EXTRA_ERROR, "This folder cannot be read.")
+            }
+            return cursor
+        }
+        children.forEach { child ->
             addDocumentRow(cursor, documentIdFor(rootId, rootDirectory(rootId), child), child)
         }
         return cursor
@@ -164,10 +184,19 @@ class FylzFilesDocumentsProvider : DocumentsProvider() {
         sourceDocumentId: String,
         sourceParentDocumentId: String,
         targetParentDocumentId: String,
-    ): String {
+    ): String = moveFile(sourceDocumentId, targetParentDocumentId, name = null)
+
+    /** One rename on disk: the item is either in its old place or whole in the new one. */
+    @Throws(FileNotFoundException::class)
+    private fun moveFile(sourceDocumentId: String, targetParentDocumentId: String, name: String?): String {
         val source = resolveFile(sourceDocumentId)
         val targetParent = resolveFile(targetParentDocumentId)
-        val target = File(targetParent, source.name)
+        val sourcePath = source.canonicalPath
+        val targetParentPath = targetParent.canonicalPath
+        if (targetParentPath == sourcePath || targetParentPath.startsWith(sourcePath + File.separatorChar)) {
+            throw FileNotFoundException("A folder cannot be placed inside itself")
+        }
+        val target = File(targetParent, if (name == null) source.name else sanitizeDisplayName(name))
         if (target.exists()) throw FileNotFoundException("${target.name} already exists at the destination")
         // renameTo only succeeds within one filesystem; a cross-volume move is left to the
         // caller's verified copy-then-delete path (see docs/product/preview-and-recycle-bin-contract.md
@@ -177,6 +206,27 @@ class FylzFilesDocumentsProvider : DocumentsProvider() {
         }
         val rootId = rootIdOf(targetParentDocumentId)
         return documentIdFor(rootId, rootDirectory(rootId), target)
+    }
+
+    /**
+     * Two things the documents contract has no call for: a move that also renames, so an item never
+     * has to pass through a temporary name, and setting a file's date. Only Fylz itself may ask.
+     */
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        val handled = super.call(method, arg, extras)
+        if (method != METHOD_MOVE_AS && method != METHOD_SET_LAST_MODIFIED) return handled
+        if (Binder.getCallingUid() != Process.myUid()) throw SecurityException("$method is not available")
+        requireNotNull(arg) { "A document id is required." }
+        requireNotNull(extras) { "$method needs its details." }
+        return Bundle().apply {
+            if (method == METHOD_MOVE_AS) {
+                val targetParent = requireNotNull(extras.getString(EXTRA_TARGET_PARENT_ID))
+                val name = requireNotNull(extras.getString(EXTRA_NAME))
+                putString(EXTRA_DOCUMENT_ID, moveFile(arg, targetParent, name))
+            } else {
+                putBoolean(EXTRA_DONE, resolveFile(arg).setLastModified(extras.getLong(EXTRA_LAST_MODIFIED)))
+            }
+        }
     }
 
     override fun openDocumentThumbnail(
@@ -307,6 +357,7 @@ class FylzFilesDocumentsProvider : DocumentsProvider() {
     // --------------------------------------------------------------- volumes
 
     private fun volumeRoots(): List<VolumeDescriptor> {
+        volumeOverride?.let { return it }
         val context = context ?: return emptyList()
         return discoverVolumes(context)
     }
@@ -320,13 +371,28 @@ class FylzFilesDocumentsProvider : DocumentsProvider() {
         return file.delete()
     }
 
+    /**
+     * Validates and lightly cleans a requested display name (P0.3, defect 3).
+     *
+     * Rejects only names that cannot be a document name at all: empty or whitespace-only, the
+     * reserved `.` and `..`, or containing a path separator or a NUL byte. Everything else --
+     * including a leading dot -- is a legitimate name and survives untouched apart from having
+     * other control characters replaced. This app grants full filesystem access, and its own
+     * recycle bin (`.fylz-trash`) depends on being able to create a dot-prefixed name; this
+     * method previously stripped every leading dot instead, so the directory landed on disk
+     * without one and every later name-based lookup for it silently failed.
+     */
     private fun sanitizeDisplayName(displayName: String): String {
-        val trimmed = displayName.trim().trimStart('.')
+        val trimmed = displayName.trim()
         require(trimmed.isNotBlank()) { "A name is required." }
-        // Strip path separators and control characters only. Spaces, hyphens and unicode
+        require(trimmed != "." && trimmed != "..") { "\"$trimmed\" is not a valid name." }
+        require(!trimmed.contains('/') && !trimmed.contains('\u0000')) {
+            "A name cannot contain \"/\" or a null character."
+        }
+        // Strip remaining control characters and backslash. Spaces, hyphens, dots and unicode
         // are legitimate in file names and must survive untouched.
         val cleaned = trimmed.map { char ->
-            if (char == '/' || char == '\\' || char.code < 0x20 || char.code == 0x7F) '_' else char
+            if (char == '\\' || char.code < 0x20 || char.code == 0x7F) '_' else char
         }.joinToString("")
         return cleaned.take(255)
     }
@@ -347,6 +413,14 @@ class FylzFilesDocumentsProvider : DocumentsProvider() {
     companion object {
         private const val TAG = "FylzFilesProvider"
         private const val THUMBNAIL_CACHE_DIR = "video-thumbnails"
+
+        internal const val METHOD_MOVE_AS = "fylz:moveAs"
+        internal const val METHOD_SET_LAST_MODIFIED = "fylz:setLastModified"
+        private const val EXTRA_TARGET_PARENT_ID = "targetParentId"
+        private const val EXTRA_NAME = "name"
+        private const val EXTRA_DOCUMENT_ID = "documentId"
+        private const val EXTRA_LAST_MODIFIED = "lastModified"
+        private const val EXTRA_DONE = "done"
 
         /** Must match the authority declared in `src/full/AndroidManifest.xml`. */
         const val AUTHORITY: String = "io.github.mbaliga.fylz.files"
@@ -417,9 +491,56 @@ class FylzFilesDocumentsProvider : DocumentsProvider() {
             )
         }
 
+        /**
+         * Moves [source] into [targetParent] as [name] in one step. Both must be this provider's
+         * uris. Throws when the item was not moved.
+         */
+        internal fun moveAs(
+            resolver: ContentResolver,
+            source: android.net.Uri,
+            targetParent: android.net.Uri,
+            name: String,
+        ): android.net.Uri? {
+            val extras = Bundle().apply {
+                putString(EXTRA_TARGET_PARENT_ID, DocumentsContract.getDocumentId(targetParent))
+                putString(EXTRA_NAME, name)
+            }
+            val documentId = resolver.call(AUTHORITY, METHOD_MOVE_AS, DocumentsContract.getDocumentId(source), extras)
+                ?.getString(EXTRA_DOCUMENT_ID)
+                ?: return null
+            return DocumentsContract.buildDocumentUriUsingTree(targetParent, documentId)
+        }
+
+        /** Sets the modified date of [document], one of this provider's uris. False when Android refuses. */
+        internal fun setLastModified(resolver: ContentResolver, document: android.net.Uri, millis: Long): Boolean {
+            val extras = Bundle().apply { putLong(EXTRA_LAST_MODIFIED, millis) }
+            return resolver.call(AUTHORITY, METHOD_SET_LAST_MODIFIED, DocumentsContract.getDocumentId(document), extras)
+                ?.getBoolean(EXTRA_DONE, false) == true
+        }
+
         /** Builds the tree URI this provider serves for a given root id. */
         fun treeUri(rootId: String, relativePath: String = ""): android.net.Uri =
             DocumentsContract.buildTreeDocumentUri(AUTHORITY, "$rootId:$relativePath")
+
+        /**
+         * The folder [uri] sits in, or null when the document id does not say (or [uri] is a root).
+         * Fylz's provider and Android's own storage provider both use `<root>:<path>` ids; other
+         * providers' ids are opaque.
+         */
+        fun parentDocumentUri(uri: android.net.Uri): android.net.Uri? {
+            val ownDocument = uri.authority == AUTHORITY
+            if (!ownDocument && uri.authority != SafStorageProvider.EXTERNAL_STORAGE_AUTHORITY) return null
+            val documentId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+            val path = documentId.substringAfter(':', "").trimEnd('/')
+            if (path.isEmpty()) return null
+            val rootId = documentId.substringBefore(':')
+            val parentPath = path.substringBeforeLast('/', "")
+            return if (ownDocument) {
+                documentUri(rootId, parentPath)
+            } else {
+                runCatching { DocumentsContract.buildDocumentUriUsingTree(uri, "$rootId:$parentPath") }.getOrNull()
+            }
+        }
 
         /** Builds the document URI for a path inside a tree served by this provider. */
         fun documentUri(rootId: String, relativePath: String = ""): android.net.Uri =

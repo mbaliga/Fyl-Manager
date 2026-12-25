@@ -2,7 +2,52 @@
 
 All notable user-visible and security-relevant changes to Fylz are recorded here.
 
-## Unreleased — v1 alpha
+## 1.0.0-beta01
+
+### Fixed
+
+- Copying, moving and recycling **folders** works. Every attempt used to fail.
+- **Batch rename** works. Every rename used to fail.
+- **Restoring a backup** works. Every restore used to stop with an error.
+- Paste goes into the folder on screen, not to the top of the storage.
+- Saving a text file larger than the part shown can no longer cut it short, and unsaved text is no longer lost silently.
+- SFTP connects: host key fingerprints use the standard OpenSSH form, with a button to read them from the server.
+- Restoring a recycled item whose folder is gone asks for another folder. An item recycled from search results goes back to its own folder.
+- Moving, recycling and restoring inside one storage is instant and needs no free space. Files keep their dates.
+- Copies on the phone and on cards keep the dates of the originals.
+- A folder that cannot be read in full stops a move, a recycle or a backup, and the original stays.
+- A folder cannot be copied or moved into itself, and moving an item to the folder it is in leaves it alone.
+- A batch rename that was cut short is finished or undone at the next start.
+- A replaced item that cannot go to the recycle bin is kept next to its replacement.
+- Folders can be added to a ZIP file.
+- Copies, moves, extractions and PDF jobs keep running when you leave the screen, and can be cancelled. Unfinished copies are cleaned up at the next start.
+- Opening Fylz no longer cancels a backup that is running.
+- The theme you choose is kept.
+- Screens opened from Settings no longer draw under the status bar, and index results open.
+
+### Added
+
+- Upload, new folder and delete in network locations.
+- Six home-screen widgets, and a new launcher icon with light, dark and themed versions.
+- Back goes up a folder, long press previews files and folders, and search is a floating button.
+- A confirmation before every permanent delete, and Empty recycle bin.
+- Settings, About: the version and the privacy policy.
+
+### Privacy and security
+
+- The library that checks SFTP servers is updated. The old one could accept a forged RSA signature.
+- Text recognition no longer reports its usage to Google.
+- None of Fylz's data goes into Android's cloud backup.
+- Passwords and keys are hidden while you type them. The AI proposal no longer stores the key.
+- The tool screens can no longer be opened by other apps.
+
+### Known limitations
+
+- Checked by automated tests and builds only. See [docs/DEVICE_CHECKS.md](docs/DEVICE_CHECKS.md) for what to try on a phone.
+- SMB traffic is signed, but encrypted only if the server asks for it. Use it on networks you trust.
+- A password can be set for a ZIP of files picked in Archive tools, not for one made from a selected folder.
+
+## Earlier alpha work
 
 ### Workspace
 
@@ -64,6 +109,13 @@ All notable user-visible and security-relevant changes to Fylz are recorded here
 - Consolidated operations, file history, backups, backup import and archive tools into a primary Recovery destination.
 - Removed independent global floating recovery controls.
 - Added explicit labels and content descriptions for recovery actions.
+
+### Home-screen widgets
+
+- Added six resizable home-screen widgets for any launcher: Space, Backups, Recovery, In progress, Quick folders and Index. Each has four size layouts, from 2x1 to 4x3 and taller.
+- The widgets show counts, sizes, times and standard folder names only: no file names, paths, previews, backup plan names or volume labels. Quick folders shows no item counts, and without All files access it says so at every size instead of drawing pads.
+- Fylz pushes widget updates when the journal, recycle manifest, backup state or index changes, and once at midnight, a backup window or a backup lease's end; nothing polls. If Fylz's process dies mid-copy, a watchdog redraw 15 minutes after the last journal write lets the journal's recovery mark the copy interrupted. The widgets cache nothing, need no new permission and add no dependency.
+- Compiled and unit-tested only. Device rendering, taps and refresh timing are not yet verified; see [docs/widgets.md](docs/widgets.md).
 
 ### Release engineering
 

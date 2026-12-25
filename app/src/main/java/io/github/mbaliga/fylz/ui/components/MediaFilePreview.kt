@@ -2,6 +2,14 @@ package io.github.mbaliga.fylz.ui.components
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,17 +17,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -64,6 +72,9 @@ fun MediaFilePreview(
     modifier: Modifier = Modifier,
     /** In the quick-preview card: edge-to-edge video, no letterbox bars, and our own slim controls. */
     embedded: Boolean = false,
+    /** Skip to the neighbouring video or track in the folder; null where there is none. */
+    onPrevious: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val reportAspect = LocalPreviewAspect.current
@@ -72,7 +83,8 @@ fun MediaFilePreview(
     val player = remember(entry.uri) {
         ExoPlayer.Builder(context.applicationContext).build().apply {
             setMediaItem(MediaItem.Builder().setUri(entry.uri).setMimeType(entry.mimeType).build())
-            playWhenReady = false
+            // In the preview card a video or track starts at once, as in any player.
+            playWhenReady = embedded
             prepare()
         }
     }
@@ -132,7 +144,7 @@ fun MediaFilePreview(
             }
         }
         if (!ready) CircularProgressIndicator()
-        if (embedded) MediaControls(player, Modifier.align(Alignment.BottomCenter))
+        if (embedded) MediaControls(player, onPrevious, onNext, Modifier.align(Alignment.BottomCenter))
         if (entry.sizeBytes == 0L) {
             Text(
                 "Empty media file",
@@ -143,12 +155,15 @@ fun MediaFilePreview(
 }
 
 /**
- * The slim controls from the quick-preview mockup: a scrubber on the left and, on the right, a
- * dark pill with back, play/pause and forward. Over a gradient that fades up from the bottom
- * edge only, so the picture itself is never dimmed.
+ * The controls from the quick-preview mockup: a thin scrubber with a large white thumb on the
+ * left and, on the right, a dark rounded pill with skip-previous, play/pause and skip-next. A
+ * gradient fades up from the bottom edge only, so the picture itself is never dimmed.
+ *
+ * Skip moves to the neighbouring video or track in the folder; with none before it, skip-previous
+ * restarts the current one.
  */
 @Composable
-private fun MediaControls(player: Player, modifier: Modifier = Modifier) {
+private fun MediaControls(player: Player, onPrevious: (() -> Unit)?, onNext: (() -> Unit)?, modifier: Modifier = Modifier) {
     var playing by remember(player) { mutableStateOf(player.isPlaying) }
     var position by remember(player) { mutableLongStateOf(player.currentPosition) }
     var duration by remember(player) { mutableLongStateOf(player.duration.coerceAtLeast(0L)) }
@@ -175,30 +190,26 @@ private fun MediaControls(player: Player, modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f))))
-            .padding(start = 16.dp, end = 12.dp, top = 40.dp, bottom = 14.dp),
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.5f))))
+            .padding(start = 18.dp, end = 14.dp, top = 56.dp, bottom = 16.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Slider(
-                value = if (scrubbing) scrubTo else if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
-                onValueChange = { scrubbing = true; scrubTo = it },
-                onValueChangeFinished = {
-                    if (duration > 0) player.seekTo((scrubTo * duration).toLong())
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            ScrubBar(
+                fraction = if (scrubbing) scrubTo else if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                onScrub = { scrubbing = true; scrubTo = it },
+                onScrubEnd = {
+                    if (duration > 0) player.seekTo((it * duration).toLong())
                     scrubbing = false
                 },
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.35f),
-                ),
                 modifier = Modifier.weight(1f).semantics { contentDescription = "Seek" },
             )
             Row(
-                Modifier.clip(RoundedCornerShape(50)).background(Color(0xB3211517)).padding(horizontal = 4.dp),
+                Modifier.clip(RoundedCornerShape(50)).background(Color(0xF23A2A2C)).padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                IconButton(onClick = { player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) }) {
-                    Icon(Icons.Filled.Replay10, contentDescription = "Back 10 seconds", tint = Color.White)
+                IconButton(onClick = { if (onPrevious != null) onPrevious() else player.seekTo(0L) }) {
+                    Icon(Icons.Filled.SkipPrevious, contentDescription = if (onPrevious != null) "Previous" else "Restart", tint = Color.White)
                 }
                 IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) {
                     Icon(
@@ -207,10 +218,51 @@ private fun MediaControls(player: Player, modifier: Modifier = Modifier) {
                         tint = Color.White,
                     )
                 }
-                IconButton(onClick = { player.seekTo((player.currentPosition + 10_000L).coerceAtMost(player.duration.coerceAtLeast(0L))) }) {
-                    Icon(Icons.Filled.Forward10, contentDescription = "Forward 10 seconds", tint = Color.White)
+                IconButton(onClick = { onNext?.invoke() }, enabled = onNext != null) {
+                    Icon(Icons.Filled.SkipNext, contentDescription = "Next", tint = Color.White.copy(alpha = if (onNext != null) 1f else 0.35f))
                 }
             }
+        }
+    }
+}
+
+/** A hairline track with a large white round thumb, tap or drag to seek (the mockup's slider). */
+@Composable
+private fun ScrubBar(fraction: Float, onScrub: (Float) -> Unit, onScrubEnd: (Float) -> Unit, modifier: Modifier = Modifier) {
+    var widthPx by remember { mutableIntStateOf(1) }
+    val onScrubNow by rememberUpdatedState(onScrub)
+    val onEndNow by rememberUpdatedState(onScrubEnd)
+    Box(
+        modifier
+            .height(40.dp)
+            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val f = (offset.x / widthPx).coerceIn(0f, 1f)
+                    onScrubNow(f); onEndNow(f)
+                }
+            }
+            .pointerInput(Unit) {
+                var current = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { offset -> current = (offset.x / widthPx).coerceIn(0f, 1f); onScrubNow(current) },
+                    onDragEnd = { onEndNow(current) },
+                    onDragCancel = { onEndNow(current) },
+                ) { change, _ ->
+                    change.consume()
+                    current = (change.position.x / widthPx).coerceIn(0f, 1f)
+                    onScrubNow(current)
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val radius = 13.dp.toPx()
+            val centre = size.height / 2f
+            val x = radius + fraction.coerceIn(0f, 1f) * (size.width - 2f * radius)
+            val track = 2.dp.toPx()
+            drawLine(Color.White.copy(alpha = 0.38f), Offset(0f, centre), Offset(size.width, centre), strokeWidth = track, cap = StrokeCap.Round)
+            drawLine(Color.White.copy(alpha = 0.75f), Offset(0f, centre), Offset(x, centre), strokeWidth = track, cap = StrokeCap.Round)
+            drawCircle(Color.White, radius, Offset(x, centre))
         }
     }
 }

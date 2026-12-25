@@ -2,7 +2,7 @@
 
 Fylz is an open-source, local-first Android file workspace for phones, tablets, foldables and desktop-style Android environments.
 
-> Status: **1.0.0-alpha01 / pre-release**. Code-level v1 scope is implemented and automated debug/release validation is required on every pull request. Stable release remains blocked on recorded real-device/provider, accessibility and signed-upgrade acceptance.
+> Status: **1.0.0-beta01 / pre-release**. Code-level v1 scope is implemented and automated debug/release validation is required on every pull request. Stable release remains blocked on recorded real-device/provider, accessibility and signed-upgrade acceptance.
 
 ## Implemented
 
@@ -11,19 +11,21 @@ Fylz is an open-source, local-first Android file workspace for phones, tablets, 
 - Full filesystem access on launch: storage volumes, removable media and standard folders, no picker required.
 - Storage Access Framework folder access with persisted user grants, for cloud, USB and third-party providers.
 - Multiple folder tabs, breadcrumbs, parent navigation, filtering and refresh.
-- Adaptive list, grid and details views.
+- List, details, and large and small icon views; pinch steps between them, and each folder can remember its own view and sort order.
+- A quick preview card on long press, for files and folders.
+- Six home-screen widgets: space, backups, recovery, operations in progress, quick folders and the index.
 - Collapsible navigation and docked or floating preview panes.
 - Phone, landscape and larger-window layouts.
-- System, light and dark themes, accent presets and optional dynamic colour.
-- Primary **Files** and **Recovery** destinations rather than independent floating recovery controls.
+- System, light and dark themes with dynamic colour.
+- One places list for the standard folders, large files, the recycle bin, recovery and settings.
 
 ### Files and recovery
 
 - Create files and folders.
-- Rename, duplicate, copy and move.
+- Rename, batch rename with a live preview, copy, cut and paste between folders and tabs, and move.
 - Recycle, restore and explicit permanent deletion.
 - Durable operation journal with progress, cancellation and process-death recovery states.
-- Conflict policies for skip, keep-both and guarded replacement.
+- Copy, move, paste and restore always keep both files when a name is taken; nothing is overwritten.
 - Dedicated cleanup-only recovery when a move copied successfully but the provider refused to remove the original; finishing the move never copies again.
 
 ### Preview and editing
@@ -56,7 +58,7 @@ Fylz is an open-source, local-first Android file workspace for phones, tablets, 
 
 ### Archives
 
-- Standard and AES-256 password-protected ZIP creation.
+- Standard and AES-256 password-protected ZIP creation from files and folders.
 - Archive inspection before extraction.
 - Limits for archive input, entries, paths, depth, per-file size, total expansion and compression ratio.
 - Temporary and destination storage preflight when the device/provider reports capacity.
@@ -66,9 +68,10 @@ Fylz is an open-source, local-first Android file workspace for phones, tablets, 
 
 ### Additional foundations
 
-- Scan-to-PDF.
-- Duplicate detection, batch rename and saved-library metadata.
-- Optional WebDAV, local-model and BYOK adapter foundations kept separate from deterministic file operations.
+- Scan to PDF, PDF page extraction, rotation, merging and on-device text recognition.
+- Duplicate detection and saved-library metadata.
+- SFTP, SMB, WebDAV and S3-compatible locations.
+- An optional AI naming proposal with your own key, approved each time and never applied automatically.
 
 ## Required before stable v1
 
@@ -97,14 +100,14 @@ Requirements:
 
 - JDK 17
 - Android SDK 36
-- Gradle 8.11.1, or the version provisioned by CI
+- Gradle 8.14.3, or the version provisioned by CI
 
 ```bash
 gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 gradle --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
 ```
 
-GitHub Actions uploads the debug APK after the Android CI workflow and an unsigned release candidate plus dependency graph after Release readiness. Unsigned artifacts are validation outputs, not production releases.
+GitHub Actions uploads the debug APK after the Android CI workflow, and an unsigned release candidate plus dependency graph after Release readiness. Unsigned artifacts are validation outputs, not production releases.
 
 ## Documentation
 
@@ -112,7 +115,10 @@ GitHub Actions uploads the debug APK after the Android CI workflow and an unsign
 - [Product research and feature gaps](docs/PRODUCT_RESEARCH.md)
 - [Architecture and security boundaries](docs/ARCHITECTURE.md)
 - [Delivery roadmap](docs/ROADMAP.md)
+- [Release candidate device checks](docs/DEVICE_CHECKS.md)
 - [Device and provider acceptance](docs/DEVICE_ACCEPTANCE.md)
+- [Play Console answers](docs/store/play-console.md) and the [privacy policy](app/src/main/res/raw/privacy_policy.md)
+- [Home-screen widgets](docs/widgets.md)
 - [Release and signing procedure](docs/RELEASE.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 - [Contributing](CONTRIBUTING.md)

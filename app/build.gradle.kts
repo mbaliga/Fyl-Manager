@@ -15,8 +15,8 @@ android {
         // shared design system means dropping Android 8.0-11 (API 26-30) support.
         minSdk = 31
         targetSdk = 36
-        versionCode = 1_000_020
-        versionName = "1.0.0-alpha01"
+        versionCode = 1_000_030
+        versionName = "1.0.0-beta01"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -98,7 +98,13 @@ dependencies {
     implementation("org.tukaani:xz:1.12")
     implementation("com.hierynomus:sshj:0.40.0")
     implementation("com.hierynomus:smbj:0.14.0")
-    implementation("io.minio:minio:9.0.1")
+    // sshj and smbj ask for Bouncy Castle 1.79 and 1.80. Versions before 1.85 can accept a forged RSA
+    // signature (CVE-2026-12860), and 1.87 closes several more flaws.
+    constraints {
+        implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+        implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
+        implementation("org.bouncycastle:bcutil-jdk18on:1.87")
+    }
     implementation("io.coil-kt.coil3:coil-compose:3.5.0")
     implementation("io.coil-kt.coil3:coil-gif:3.5.0")
     implementation("io.coil-kt.coil3:coil-svg:3.5.0")

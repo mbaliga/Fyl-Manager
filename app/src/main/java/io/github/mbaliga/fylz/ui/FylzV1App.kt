@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
@@ -63,6 +64,8 @@ import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.TextSnippet
 import androidx.compose.material.icons.outlined.ViewSidebar
 import androidx.compose.material3.AlertDialog
@@ -76,6 +79,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -86,6 +90,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -102,7 +107,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.documentfile.provider.DocumentFile
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
@@ -112,12 +116,14 @@ import io.github.mbaliga.fylz.IndexManagerActivity
 import io.github.mbaliga.fylz.PostV1ToolsActivity
 import io.github.mbaliga.fylz.R
 import io.github.mbaliga.fylz.ai.ApiKeyVault
+import io.github.mbaliga.fylz.browse.OpenTabsStore
 import io.github.mbaliga.fylz.browse.SortDirection
 import io.github.mbaliga.fylz.browse.SortField
 import io.github.mbaliga.fylz.browse.SortSpec
 import io.github.mbaliga.fylz.browse.sortEntries
 import io.github.mbaliga.fylz.data.ArchiveService
 import io.github.mbaliga.fylz.data.DocumentRepository
+import io.github.mbaliga.fylz.data.SaveResult
 import io.github.mbaliga.fylz.library.LibraryStore
 import io.github.mbaliga.fylz.library.SavedSearch
 import io.github.mbaliga.fylz.model.AccentPreset
@@ -130,8 +136,7 @@ import io.github.mbaliga.fylz.model.PreviewMode
 import io.github.mbaliga.fylz.model.ThemeMode
 import io.github.mbaliga.fylz.model.ViewMode
 import io.github.mbaliga.fylz.network.RemoteConnectionStore
-import io.github.mbaliga.fylz.network.WebDavConfig
-import io.github.mbaliga.fylz.network.WebDavService
+import io.github.mbaliga.fylz.FylzApplication
 import io.github.mbaliga.fylz.operations.ClipItem
 import io.github.mbaliga.fylz.operations.ClipboardMode
 import io.github.mbaliga.fylz.operations.ClipboardPolicy
@@ -142,24 +147,40 @@ import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.ui.draw.alpha
 import io.github.mbaliga.fylz.operations.FileOperationService
+import io.github.mbaliga.fylz.operations.FileOperationType
 import io.github.mbaliga.fylz.operations.FileTools
+import io.github.mbaliga.fylz.operations.OperationProgress
+import io.github.mbaliga.fylz.operations.OriginalFolderGoneException
 import io.github.mbaliga.fylz.operations.RecycleBinService
+import io.github.mbaliga.fylz.operations.RunningOperation
+import io.github.mbaliga.fylz.operations.isStagingName
 import io.github.mbaliga.fylz.pdf.PdfPageRef
 import io.github.mbaliga.fylz.pdf.PdfToolService
+import io.github.mbaliga.fylz.preview.FileFormatRegistry
+import io.github.mbaliga.fylz.preview.resolvePreviewKind
 import io.github.mbaliga.fylz.search.RecursiveSearchEngine
 import io.github.mbaliga.fylz.search.SearchHit
 import io.github.mbaliga.fylz.search.SearchMatchSource
 import io.github.mbaliga.fylz.search.SearchProgress
 import io.github.mbaliga.fylz.search.SearchQuery
+import io.github.mbaliga.fylz.storage.FullAccessPermission
+import io.github.mbaliga.fylz.storage.FylzFilesDocumentsProvider
+import io.github.mbaliga.fylz.ui.components.MarkdownPreview
+import io.github.mbaliga.fylz.storage.SafStorageProvider
 import io.github.mbaliga.fylz.storage.StorageAccess
 import io.github.mbaliga.fylz.storage.StorageRoot
 import io.github.mbaliga.fylz.ui.components.EntryThumbnail
 import io.github.mbaliga.fylz.ui.components.QuickPreviewCard
+import io.github.mbaliga.fylz.ui.components.PermanentDeleteConfirmationDialog
 import io.github.mbaliga.fylz.ui.components.PreviewPane
+import io.github.mbaliga.fylz.ui.components.totalKnownBytes
 import io.github.mbaliga.fylz.ui.theme.FylzTheme
 import io.github.mbaliga.fylz.util.FileType
+import io.github.mbaliga.fylz.widget.WidgetDestination
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -219,6 +240,16 @@ import com.asystemofcells.cellshell.WordWheelRail
 import com.asystemofcells.cellshell.rememberSpatialController
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.VideoFile
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 
 enum class PendingDestinationAction { COPY, MOVE, EXTRACT }
 
@@ -240,6 +271,32 @@ private const val CUT_ITEM_ALPHA = 0.45f
 /** How many files a collection gathers: all of one kind on the device, far past a typed search. */
 private const val COLLECTION_MAX_RESULTS = 20_000
 
+/** Extensions [io.github.mbaliga.fylz.data.ArchiveService.extractZip] can really extract: it reads
+ * ZIP, so offering Extract for `.7z`, `.rar` or `.tar` would fail every time, although
+ * [io.github.mbaliga.fylz.model.EntryKind.ARCHIVE] covers all of them. */
+private val ZIP_FAMILY_EXTENSIONS = setOf("zip", "zipx", "jar", "apk", "cbz")
+
+internal fun isZipFamilyArchive(name: String): Boolean =
+    FileFormatRegistry.compoundExtension(name) in ZIP_FAMILY_EXTENSIONS
+
+/** Selected entries in the order the user selected them. [selectedUris] keeps insertion order (it is
+ * only ever built with `Set.plus`/`minus`), while filtering the listing would give the folder's
+ * order and break the promise the PDF merge dialog makes. */
+internal fun orderedBySelection(entries: List<FileEntry>, selectedUris: Set<Uri>): List<FileEntry> {
+    val byUri = entries.associateBy { it.uri }
+    return selectedUris.mapNotNull(byUri::get)
+}
+
+/** A permanent delete (one recycle bin item, or Empty Recycle Bin) waiting on the high-friction
+ * [io.github.mbaliga.fylz.ui.components.PermanentDeleteConfirmationDialog] (P0.8, contract
+ * §2.5-2.8) before [onConfirmed] actually runs it. */
+private data class PermanentDeleteRequest(
+    val itemCount: Int,
+    val totalBytes: Long?,
+    val itemName: String? = null,
+    val onConfirmed: () -> Unit,
+)
+
 /** How many previously granted SAF subtrees are restored as tabs on launch. */
 private const val MAX_RESTORED_TABS = 8
 
@@ -253,13 +310,19 @@ private const val MAX_RESTORED_TABS = 8
  *
  * @param recoveryRoom the storage-and-recovery surface, shown in the pane when its row of the places list is focused.
  * @param overlays dialogs the caller owns and needs drawn over everything.
+ * @param widgetDestination where a home-screen widget tap asked to land (already validated by
+ *   MainActivity); acted on once, then [onWidgetDestinationHandled] clears it.
  */
 @Composable
 fun FylzV1App(
     recoveryRoom: @Composable () -> Unit = {},
+    widgetDestination: WidgetDestination? = null,
+    onWidgetDestinationHandled: () -> Unit = {},
     overlays: @Composable () -> Unit = {},
 ) {
-    var themeMode by remember { mutableStateOf(ThemeMode.SYSTEM) }
+    val appContext = LocalContext.current.applicationContext
+    val prefs = remember { BrowserPrefs(appContext) }
+    var themeMode by remember { mutableStateOf(prefs.themeMode) }
     FylzTheme(
         themeMode = themeMode,
         accentPreset = AccentPreset.MOSS,
@@ -267,8 +330,10 @@ fun FylzV1App(
     ) {
         FylzV1Workspace(
             themeMode = themeMode,
-            onThemeModeChange = { themeMode = it },
+            onThemeModeChange = { themeMode = it; prefs.themeMode = it },
             recoveryRoom = recoveryRoom,
+            widgetDestination = widgetDestination,
+            onWidgetDestinationHandled = onWidgetDestinationHandled,
         )
         overlays()
     }
@@ -279,11 +344,14 @@ private fun FylzV1Workspace(
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
     recoveryRoom: @Composable () -> Unit,
+    widgetDestination: WidgetDestination?,
+    onWidgetDestinationHandled: () -> Unit,
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
     val repository = remember { DocumentRepository(context.applicationContext) }
+    val openTabsStore = remember { OpenTabsStore(context.applicationContext) }
     val fileOperations = remember { FileOperationService(context.applicationContext) }
     val recycleBin = remember { RecycleBinService(context.applicationContext) }
     val archiveService = remember { ArchiveService(context.applicationContext) }
@@ -291,14 +359,19 @@ private fun FylzV1Workspace(
     val library = remember { LibraryStore(context.applicationContext) }
     val aiVault = remember { ApiKeyVault(context.applicationContext) }
     val aiClient = remember { AiClient(aiVault) }
-    val webDav = remember { WebDavService() }
     val pdfTools = remember { PdfToolService(context.applicationContext) }
     val remoteStore = remember { RemoteConnectionStore(context.applicationContext) }
     val searchEngine = remember { RecursiveSearchEngine(context.applicationContext) }
+    val operationRunner = remember {
+        (context.applicationContext as FylzApplication).operationRunner
+    }
+    val runningOperations by operationRunner.operations.collectAsState()
+    val recycleRecords by recycleBin.records.collectAsState()
 
     val tabs = remember { mutableStateListOf<FolderTab>() }
     var activeTabId by remember { mutableStateOf<String?>(null) }
     var entries by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
+    var legacyBinNames by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedUris by remember { mutableStateOf<Set<Uri>>(emptySet()) }
     var focusedEntry by remember { mutableStateOf<FileEntry?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
@@ -308,6 +381,8 @@ private fun FylzV1Workspace(
     val browserPrefs = remember { BrowserPrefs(context.applicationContext) }
     // Tap opens the quick preview instead of the file (Settings); off by default.
     var tapToPreview by remember { mutableStateOf(browserPrefs.tapToPreview) }
+    // Which side the floating search button is on (Settings).
+    var searchOnLeft by remember { mutableStateOf(browserPrefs.searchOnLeft) }
     // Remember list/grid and sort per folder (Settings); on by default.
     var perFolderView by remember { mutableStateOf(browserPrefs.perFolderView) }
     // Selecting is a mode, not a side effect of looking: nothing shows selection controls until
@@ -319,24 +394,33 @@ private fun FylzV1Workspace(
     var previewMode by remember { mutableStateOf(PreviewMode.DOCKED) }
     var previewText by remember { mutableStateOf<String?>(null) }
     var previewTruncated by remember { mutableStateOf(false) }
+    var previewEncodingOk by remember { mutableStateOf(true) }
+    var previewHasBom by remember { mutableStateOf(false) }
     var editorValue by remember { mutableStateOf("") }
+    // What the focused file turned out to be, once looked into; null until then.
+    var previewKind by remember { mutableStateOf<EntryKind?>(null) }
     var previewLoading by remember { mutableStateOf(false) }
+    // What to do once the user agrees to throw away unsaved text; null when nothing is being asked.
+    var discardEdits by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingDestinationAction by remember { mutableStateOf<PendingDestinationAction?>(null) }
     var pendingArchiveUri by remember { mutableStateOf<Uri?>(null) }
-    var operationMessage by remember { mutableStateOf<String?>(null) }
+    var extractPasswordDialog by remember { mutableStateOf(false) }
+    var extractPassword by remember { mutableStateOf("") }
     var createDialog by remember { mutableStateOf<String?>(null) }
     var renameDialog by remember { mutableStateOf(false) }
     var tagDialog by remember { mutableStateOf(false) }
     var batchRenameDialog by remember { mutableStateOf(false) }
+    var permanentDeleteRequest by remember { mutableStateOf<PermanentDeleteRequest?>(null) }
     var moreExpanded by remember { mutableStateOf(false) }
     var aiDialog by remember { mutableStateOf(false) }
-    var webDavDialog by remember { mutableStateOf(false) }
     var remoteDialog by remember { mutableStateOf(false) }
     var pdfDialog by remember { mutableStateOf(false) }
     var pendingPdfPages by remember { mutableStateOf<List<PdfPageRef>>(emptyList()) }
     var pendingPdfOcr by remember { mutableStateOf(false) }
     var pendingPdfMerge by remember { mutableStateOf(false) }
-    var duplicateResult by remember { mutableStateOf<String?>(null) }
+    var pendingRestoreId by remember { mutableStateOf<String?>(null) }
+    /** A finding to read, as its title and text. Nothing has been changed when one shows. */
+    var resultDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var sortSpec by remember { mutableStateOf(SortSpec.Default) }
     var searchRecursive by remember { mutableStateOf(false) }
     var searchProgress by remember { mutableStateOf<SearchProgress?>(null) }
@@ -349,7 +433,6 @@ private fun FylzV1Workspace(
     // storage & recovery, or settings. They are rows in the places list like any folder, so
     // moving the wheel onto one shows it here. Null means the file view (or the launcher).
     var pane by remember { mutableStateOf<PlaceKind?>(null) }
-    var recycleVersion by remember { mutableIntStateOf(0) }
     // True while Shred all runs, so a second tap cannot start a second pass over the same records.
     var shredding by remember { mutableStateOf(false) }
     val recentStore = remember { RecentFoldersStore(context.applicationContext) }
@@ -367,12 +450,26 @@ private fun FylzV1Workspace(
     val gridState = rememberLazyGridState()
 
     val activeTab = tabs.firstOrNull { it.id == activeTabId }
+    // One level up inside the current tab; false when already at the tab's top.
+    fun navigateUp(): Boolean {
+        val tab = activeTab ?: return false
+        val index = tabs.indexOfFirst { it.id == tab.id }
+        if (index < 0 || tab.locations.size <= 1) return false
+        tabs[index] = tab.copy(locations = tab.locations.dropLast(1))
+        return true
+    }
     // How a folder shows what is inside it (its newest files and a count), for the icon and details
     // levels. Remembered per tree so recomposition does not restart every folder's load.
     val activeTreeUri = activeTab?.treeUri
-    val folderPreviewLoader: FolderPreviewLoader? = remember(activeTreeUri) {
+    val folderChildrenLoader: (suspend (FileEntry) -> List<FileEntry>)? = remember(activeTreeUri) {
         activeTreeUri?.let { tree ->
-            val load: FolderPreviewLoader = { entry -> previewFrom(repository.listChildren(tree, entry.uri)) }
+            val load: suspend (FileEntry) -> List<FileEntry> = { entry -> repository.listChildren(tree, entry.uri) }
+            load
+        }
+    }
+    val folderPreviewLoader: FolderPreviewLoader? = remember(folderChildrenLoader) {
+        folderChildrenLoader?.let { children ->
+            val load: FolderPreviewLoader = { entry -> previewFrom(children(entry)) }
             load
         }
     }
@@ -429,7 +526,7 @@ private fun FylzV1Workspace(
         }
     }
     val selectedEntries = remember(entries, searchHits, selectedUris) {
-        (entries + searchHits.map(SearchHit::entry)).distinctBy { it.uri }.filter { it.uri in selectedUris }
+        orderedBySelection(entries + searchHits.map(SearchHit::entry), selectedUris)
     }
 
     fun toast(message: String) {
@@ -450,6 +547,9 @@ private fun FylzV1Workspace(
         val tab = FolderTab(treeUri = treeUri, locations = listOf(location))
         tabs += tab
         activeTabId = tab.id
+        // Only a folder the user opened is remembered for next time. A copy destination, backup
+        // folder or index folder keeps its own grant without ever coming through here.
+        openTabsStore.record(treeUri)
     }
 
     /**
@@ -460,6 +560,67 @@ private fun FylzV1Workspace(
         val treeUri = root.treeUri ?: return
         val documentUri = root.documentUri ?: return
         openTabAt(treeUri, FolderLocation(documentUri, root.title))
+    }
+
+    // A home-screen widget tap (docs/widgets.md). Folders and volumes open directly only with All
+    // files access, which is what their tree URIs need; without it the tap lands on the storage
+    // home, where the access card and the picker rows are.
+    LaunchedEffect(widgetDestination) {
+        val destination = widgetDestination ?: return@LaunchedEffect
+        // Whatever was on screen before (another pane, a collection, a search) belongs to the last
+        // visit, not to this tap.
+        pane = null
+        collection = null
+        query = ""
+        searchRecursive = false
+        clearSelection()
+        fun showHome() {
+            activeTabId = null
+            homeRefreshKey += 1
+            shell.closeAll()
+        }
+        when (destination) {
+            WidgetDestination.Home -> showHome()
+            // Recovery and the recycle bin are rows of the places list now, shown in the pane.
+            WidgetDestination.Recovery -> {
+                pane = PlaceKind.RECOVERY
+                shell.closeAll()
+            }
+            WidgetDestination.RecycleBin -> {
+                pane = PlaceKind.RECYCLE_BIN
+                shell.closeAll()
+            }
+            is WidgetDestination.Folder -> {
+                val label = SafStorageProvider.STANDARD_DIRECTORIES
+                    .firstOrNull { it.second == destination.directory }?.first
+                if (label != null && FullAccessPermission.isGranted()) {
+                    val rootId = FylzFilesDocumentsProvider.PRIMARY_ROOT_ID
+                    openTabAt(
+                        FylzFilesDocumentsProvider.treeUri(rootId, destination.directory),
+                        FolderLocation(FylzFilesDocumentsProvider.documentUri(rootId, destination.directory), label),
+                    )
+                    shell.closeAll()
+                } else {
+                    showHome()
+                }
+            }
+            is WidgetDestination.Volume -> {
+                val volume = withContext(Dispatchers.IO) {
+                    FylzFilesDocumentsProvider.discoverVolumes(context.applicationContext)
+                        .firstOrNull { it.rootId == destination.rootId }
+                }
+                if (volume != null && FullAccessPermission.isGranted()) {
+                    openTabAt(
+                        FylzFilesDocumentsProvider.treeUri(volume.rootId),
+                        FolderLocation(FylzFilesDocumentsProvider.documentUri(volume.rootId), volume.title),
+                    )
+                    shell.closeAll()
+                } else {
+                    showHome()
+                }
+            }
+        }
+        onWidgetDestinationHandled()
     }
 
     val rootPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -476,30 +637,51 @@ private fun FylzV1Workspace(
         }
     }
 
+    val restoreFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
+        val itemId = pendingRestoreId
+        pendingRestoreId = null
+        if (folder == null || itemId == null) return@rememberLauncherForActivityResult
+        repository.persistTreePermission(folder)
+        scope.launch {
+            runCatching {
+                operationRunner.run(FileOperationType.RESTORE, "Restoring") {
+                    recycleBin.restore(itemId, folder, ConflictPolicy.KEEP_BOTH)
+                }.await()
+            }.onSuccess { refresh() }.onFailure { toast(it.message ?: "Restore failed") }
+        }
+    }
+
     val destinationPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { destination ->
         val action = pendingDestinationAction
         pendingDestinationAction = null
         if (destination == null || action == null) return@rememberLauncherForActivityResult
         repository.persistTreePermission(destination)
+        val sources = selectedEntries.map { it.uri }
+        val archiveUri = pendingArchiveUri
+        val archivePassword = extractPassword.takeIf { it.isNotEmpty() }?.toCharArray()
+        // Runs on the app-scoped OperationRunner (P0.5, A3): this launch only awaits the result
+        // to update UI state on completion, so rotating away mid-copy never cancels the copy.
         scope.launch {
-            loading = true
             runCatching {
                 when (action) {
-                    PendingDestinationAction.COPY -> fileOperations.copy(
-                        selectedEntries.map { it.uri },
-                        destination,
-                        ConflictPolicy.KEEP_BOTH,
-                    ) { progress -> operationMessage = "Copying ${progress.displayName}" }
-                    PendingDestinationAction.MOVE -> fileOperations.move(
-                        selectedEntries.map { it.uri },
-                        destination,
-                        ConflictPolicy.KEEP_BOTH,
-                    ) { progress -> operationMessage = "Moving ${progress.displayName}" }
-                    PendingDestinationAction.EXTRACT -> archiveService.extractZip(
-                        archiveUri = pendingArchiveUri ?: error("Choose an archive."),
-                        destinationTreeUri = destination,
-                    )
-                }
+                    PendingDestinationAction.COPY -> operationRunner.run(FileOperationType.COPY, "Copying") { report ->
+                        fileOperations.copy(sources, destination, ConflictPolicy.KEEP_BOTH) { progress ->
+                            report(progress.toOperationProgress("Copying"))
+                        }
+                    }
+                    PendingDestinationAction.MOVE -> operationRunner.run(FileOperationType.MOVE, "Moving") { report ->
+                        fileOperations.move(sources, destination, ConflictPolicy.KEEP_BOTH) { progress ->
+                            report(progress.toOperationProgress("Moving"))
+                        }
+                    }
+                    PendingDestinationAction.EXTRACT -> operationRunner.run(FileOperationType.EXTRACT, "Extracting") {
+                        archiveService.extractZip(
+                            archiveUri = archiveUri ?: error("Choose an archive."),
+                            destinationTreeUri = destination,
+                            password = archivePassword,
+                        )
+                    }
+                }.await()
             }.onSuccess {
                 toast(
                     when (action) {
@@ -510,10 +692,9 @@ private fun FylzV1Workspace(
                 )
                 clearSelection()
                 pendingArchiveUri = null
+                extractPassword = ""
                 refresh()
             }.onFailure { toast(it.message ?: "Operation failed") }
-            operationMessage = null
-            loading = false
         }
     }
 
@@ -521,12 +702,17 @@ private fun FylzV1Workspace(
         ActivityResultContracts.CreateDocument("application/zip"),
     ) { destination ->
         if (destination != null && selectedEntries.isNotEmpty()) {
+            val sources = selectedEntries.map { it.uri }
             scope.launch {
-                loading = true
-                runCatching { archiveService.createZip(selectedEntries.map { it.uri }, destination) }
-                    .onSuccess { toast("Archive created") }
-                    .onFailure { toast(it.message ?: "Unable to create archive") }
-                loading = false
+                runCatching {
+                    operationRunner.run(FileOperationType.ARCHIVE, "Creating archive") {
+                        archiveService.createZip(sources, destination)
+                    }.await()
+                }.onSuccess {
+                    toast("Archive created")
+                    clearSelection()
+                    refresh()
+                }.onFailure { toast(it.message ?: "Unable to create archive") }
             }
         }
     }
@@ -537,33 +723,37 @@ private fun FylzV1Workspace(
         ActivityResultContracts.CreateDocument("application/pdf"),
     ) { destination ->
         val pages = pendingPdfPages
+        val mergeSources = selectedEntries.filter { it.kind == EntryKind.PDF }.map { it.uri }
         val merge = pendingPdfMerge
         val ocr = pendingPdfOcr
         pendingPdfPages = emptyList()
         pendingPdfMerge = false
         if (destination == null) return@rememberLauncherForActivityResult
         scope.launch {
-            loading = true
             runCatching {
-                if (merge) {
-                    pdfTools.merge(
-                        sources = selectedEntries.filter { it.kind == EntryKind.PDF }.map { it.uri },
-                        outputUri = destination,
-                        searchableOcr = ocr,
-                    ) { done, total -> operationMessage = "Merging page $done of $total" }
-                } else {
-                    pdfTools.exportPages(
-                        pages = pages,
-                        outputUri = destination,
-                        searchableOcr = ocr,
-                    ) { done, total -> operationMessage = "Writing page $done of $total" }
-                }
+                operationRunner.run(FileOperationType.PDF, if (merge) "Merging PDF" else "Writing PDF") { report ->
+                    if (merge) {
+                        pdfTools.merge(
+                            sources = mergeSources,
+                            outputUri = destination,
+                            searchableOcr = ocr,
+                        ) { done, total ->
+                            report(OperationProgress(label = "Merging page $done of $total", itemIndex = done, itemCount = total))
+                        }
+                    } else {
+                        pdfTools.exportPages(
+                            pages = pages,
+                            outputUri = destination,
+                            searchableOcr = ocr,
+                        ) { done, total ->
+                            report(OperationProgress(label = "Writing page $done of $total", itemIndex = done, itemCount = total))
+                        }
+                    }
+                }.await()
             }.onSuccess {
                 toast("PDF written")
                 refresh()
             }.onFailure { toast(it.message ?: "The PDF operation failed") }
-            operationMessage = null
-            loading = false
         }
     }
 
@@ -610,25 +800,42 @@ private fun FylzV1Workspace(
             .addOnFailureListener { toast(it.message ?: "Scanner is unavailable") }
     }
 
-    // Restore previously granted subtrees as tabs. This used to be the ONLY way content ever
-    // appeared, which is why a fresh install showed nothing at all; the storage home surface below
-    // is now the real entry point and this is just tab restoration on top of it.
+    // Restore previously OPENED subtrees as tabs (P0.10) -- not every persisted grant, since a
+    // one-off copy/move/extract destination, backup folder or index folder also persists a grant
+    // without ever being something the user meant to browse. openTabsStore only ever gains an
+    // entry through openTabAt, so this is exactly the set of tabs the user actually opened; a
+    // grant the OS has since revoked is still filtered out here rather than restored broken.
     LaunchedEffect(Unit) {
-        context.contentResolver.persistedUriPermissions
+        val livePermissions = context.contentResolver.persistedUriPermissions
             .filter { it.isReadPermission }
+            .mapTo(mutableSetOf()) { it.uri }
+        openTabsStore.list()
+            .filter { it in livePermissions }
             .take(MAX_RESTORED_TABS)
-            .forEach { permission ->
-                runCatching { repository.rootLocation(permission.uri) }.getOrNull()?.let { root ->
-                    val tab = FolderTab(treeUri = permission.uri, locations = listOf(root))
+            .forEach { uri ->
+                runCatching { repository.rootLocation(uri) }.getOrNull()?.let { root ->
+                    val tab = FolderTab(treeUri = uri, locations = listOf(root))
                     tabs += tab
                 }
             }
     }
 
+    // Older recycle bins (made before Fylz kept a leading dot in a folder name) for the active tree, if any -- excluded from
+    // browsing and search exactly like .fylz-trash, until tidied with the action in the recycle
+    // bin pane. Nothing about them happens automatically.
+    LaunchedEffect(activeTab?.treeUri, refreshKey) {
+        val tab = activeTab
+        legacyBinNames = if (tab == null) {
+            emptySet()
+        } else {
+            runCatching { recycleBin.legacyRecycleFolderNames(tab.treeUri) }.getOrDefault(emptySet())
+        }
+    }
+
     // Recursive search. Cancelled and restarted whenever the query, scope or folder changes --
     // LaunchedEffect's own cancellation is what makes an in-flight walk stop, and the engine
     // checks for it at every folder and every entry.
-    LaunchedEffect(query, searchRecursive, activeTab?.current?.uri, refreshKey) {
+    LaunchedEffect(query, searchRecursive, activeTab?.current?.uri, refreshKey, legacyBinNames) {
         val tab = activeTab
         if (!searchRecursive || query.isBlank() || tab == null) {
             searchProgress = null
@@ -646,21 +853,31 @@ private fun FylzV1Workspace(
                 // A collection is the whole of one kind on the device, so it gets a far deeper
                 // cap than a typed search, which is a list of matches to skim.
                 maxResults = if (collection != null) COLLECTION_MAX_RESULTS else RecursiveSearchEngine.DEFAULT_MAX_RESULTS,
+                excludedDirectoryNames = legacyBinNames,
             )
             .collectLatest { searchProgress = it }
     }
 
-    LaunchedEffect(activeTab?.current?.uri, refreshKey) {
+    LaunchedEffect(activeTab?.current?.uri, refreshKey, legacyBinNames) {
         clearSelection()
-        focusedEntry = null
-        previewText = null
+        // A copy finishing in the background refreshes the folder; that must not close an editor
+        // with unsaved text in it.
+        val unsaved = previewText?.let { it != editorValue } == true && previewEncodingOk && !previewTruncated
+        if (!unsaved) {
+            focusedEntry = null
+            previewText = null
+        }
         if (activeTab == null) {
             entries = emptyList()
             return@LaunchedEffect
         }
         loading = true
         runCatching { repository.listChildren(activeTab.treeUri, activeTab.current.uri) }
-            .onSuccess { entries = it.filterNot { item -> item.name == ".fylz-trash" } }
+            .onSuccess {
+                entries = it.filterNot { item ->
+                    item.name == ".fylz-trash" || item.name in legacyBinNames || isStagingName(item.name)
+                }
+            }
             .onFailure { toast(it.message ?: "Unable to read folder") }
         loading = false
     }
@@ -668,17 +885,30 @@ private fun FylzV1Workspace(
     LaunchedEffect(focusedEntry?.uri) {
         previewText = null
         previewTruncated = false
+        previewEncodingOk = true
+        previewHasBom = false
+        previewKind = null
         editorValue = ""
         val entry = focusedEntry ?: return@LaunchedEffect
-        if (!FileType.isTextPreviewable(entry.kind)) return@LaunchedEffect
+        // `.ts` is TypeScript source or an MPEG transport stream depending on what is in it;
+        // resolvePreviewKind looks inside rather than trusting the extension.
+        val kind = resolvePreviewKind(entry, context.contentResolver)
+        previewKind = kind
+        if (!FileType.isTextPreviewable(kind)) return@LaunchedEffect
         previewLoading = true
         runCatching { repository.readText(entry.uri) }
             .onSuccess {
                 previewText = it.value
                 previewTruncated = it.truncated
+                previewEncodingOk = it.encodingOk
+                previewHasBom = it.hasBom
                 editorValue = it.value
             }
-            .onFailure { previewText = it.message ?: "Unable to preview" }
+            .onFailure {
+                previewText = it.message ?: "Unable to preview"
+                // What is on screen is an error message, not the file: it must never be saved back.
+                previewEncodingOk = false
+            }
         previewLoading = false
     }
 
@@ -690,6 +920,32 @@ private fun FylzV1Workspace(
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
             )
         }.onFailure { toast("No app can open this file") }
+    }
+
+    // Text typed into the editor that is not in the file yet.
+    val editorDirty = previewKind?.let(FileType::isEditable) == true &&
+        !previewLoading && !previewTruncated && previewEncodingOk &&
+        previewText != null && editorValue != previewText
+
+    /** Runs [action] at once, or after the user agrees to lose the text they have not saved. */
+    fun leavingEditor(action: () -> Unit) {
+        if (editorDirty) discardEdits = action else action()
+    }
+
+    /** Saves the editor's text. [onSaved] runs only once the write has been read back and verified. */
+    fun saveEditorText(onSaved: () -> Unit = {}) {
+        val entry = focusedEntry ?: return
+        val text = editorValue
+        scope.launch {
+            when (val result = repository.writeText(entry.uri, text, hasBom = previewHasBom)) {
+                is SaveResult.Success -> {
+                    if (focusedEntry?.uri == entry.uri) previewText = text
+                    toast("Saved")
+                    onSaved()
+                }
+                is SaveResult.Failed -> toast(result.message)
+            }
+        }
     }
 
     // Opening a folder goes into it; opening a file hands it to the app that handles it. It no
@@ -721,9 +977,9 @@ private fun FylzV1Workspace(
 
     fun onItemGesture(entry: FileEntry, gesture: ItemGesture) {
         when (TapPolicy.actionFor(gesture, selecting, tapToPreview, entry.isDirectory)) {
-            ItemAction.OPEN -> openEntry(entry)
-            ItemAction.QUICK_PREVIEW -> peek(entry, select = false)
-            ItemAction.PREVIEW_AND_SELECT -> peek(entry, select = true)
+            ItemAction.OPEN -> if (entry.isDirectory) leavingEditor { openEntry(entry) } else openEntry(entry)
+            ItemAction.QUICK_PREVIEW -> leavingEditor { peek(entry, select = false) }
+            ItemAction.PREVIEW_AND_SELECT -> leavingEditor { peek(entry, select = true) }
             ItemAction.TOGGLE_SELECT -> toggleSelected(entry)
             ItemAction.BEGIN_SELECTION -> {
                 selecting = true
@@ -763,21 +1019,25 @@ private fun FylzV1Workspace(
             toast(plan.blocked.firstOrNull()?.second ?: "Already in this folder")
             return
         }
+        val sources = plan.transfer.map { it.uri }
+        val destination = tab.current.uri
         scope.launch {
-            loading = true
             runCatching {
-                val sources = plan.transfer.map { it.uri }
                 // Keep-both: pasting never overwrites. Copying into the folder it came from
                 // therefore yields "name (2)", which is how a file is duplicated.
                 if (clip.mode == ClipboardMode.CUT) {
-                    fileOperations.move(sources, tab.current.uri, ConflictPolicy.KEEP_BOTH) { progress ->
-                        operationMessage = "Moving ${progress.displayName}"
+                    operationRunner.run(FileOperationType.MOVE, "Moving") { report ->
+                        fileOperations.move(sources, destination, ConflictPolicy.KEEP_BOTH) { progress ->
+                            report(progress.toOperationProgress("Moving"))
+                        }
                     }
                 } else {
-                    fileOperations.copy(sources, tab.current.uri, ConflictPolicy.KEEP_BOTH) { progress ->
-                        operationMessage = "Copying ${progress.displayName}"
+                    operationRunner.run(FileOperationType.COPY, "Copying") { report ->
+                        fileOperations.copy(sources, destination, ConflictPolicy.KEEP_BOTH) { progress ->
+                            report(progress.toOperationProgress("Copying"))
+                        }
                     }
-                }
+                }.await()
             }.onSuccess {
                 val note = if (plan.blocked.isEmpty()) "" else "; ${plan.blocked.size} folder(s) cannot go into themselves"
                 toast(ClipboardPolicy.resultMessage(clip.mode, plan.transfer.size, plan.alreadyHere.size) + note)
@@ -785,32 +1045,37 @@ private fun FylzV1Workspace(
                 if (clip.mode == ClipboardMode.CUT) clipboard = null
             }.onFailure { toast(it.message ?: "Paste failed") }
             refresh()
-            operationMessage = null
-            loading = false
         }
     }
 
     fun recycleSelection() {
         val tab = activeTab ?: return
-        if (selectedEntries.isEmpty()) return
+        val selection = selectedEntries
+        if (selection.isEmpty()) return
         scope.launch {
-            loading = true
             runCatching {
-                val root = DocumentFile.fromTreeUri(context, tab.treeUri)
-                    ?: error("Unable to open the selected root.")
-                val recycleRoot = root.findFile(".fylz-trash")
-                    ?.takeIf(DocumentFile::isDirectory)
-                    ?: root.createDirectory(".fylz-trash")
-                    ?: error("This provider cannot create a recycle location.")
-                selectedEntries.forEach { entry ->
-                    recycleBin.recycle(entry.uri, tab.current.uri, recycleRoot.uri)
-                }
+                operationRunner.run(FileOperationType.RECYCLE, "Moving to Recycle Bin") { report ->
+                    val recycleRoot = recycleBin.recycleRootFor(tab.treeUri)
+                    selection.forEachIndexed { index, entry ->
+                        report(
+                            OperationProgress(
+                                label = "Moving ${entry.name} to Recycle Bin",
+                                itemIndex = index + 1,
+                                itemCount = selection.size,
+                            ),
+                        )
+                        // A search result is rarely in the folder on screen, so its own parent is recorded
+                        // where the document id tells; that is where Restore puts it back.
+                        val parent = FylzFilesDocumentsProvider.parentDocumentUri(entry.uri)
+                            ?: tab.current.uri.takeUnless { searchRecursive }
+                        recycleBin.recycle(entry.uri, parent, recycleRoot.uri)
+                    }
+                }.await()
             }.onSuccess {
                 toast("Moved to Recycle Bin")
-                selectedUris = emptySet()
+                clearSelection()
                 refresh()
             }.onFailure { toast(it.message ?: "Unable to recycle selection") }
-            loading = false
         }
     }
 
@@ -913,6 +1178,9 @@ private fun FylzV1Workspace(
 
     // Back closes an open room before it does anything else: a room is not a back-stack entry,
     // but Back is the gesture people reach for to leave one.
+    // Back goes up a folder before it leaves the app. Registered first, so every handler below (the
+    // places list, a pane, selecting, a collection, the preview card) still gets Back before it.
+    BackHandler(enabled = (activeTab?.locations?.size ?: 0) > 1 && collection == null) { navigateUp() }
     BackHandler(enabled = !shell.atHome) { shell.closeAll() }
     // With the room closed, Back leaves a pane for the file view before it leaves the app.
     BackHandler(enabled = pane != null && shell.atHome) { pane = null }
@@ -1005,21 +1273,70 @@ private fun FylzV1Workspace(
             PaneScaffold(onMenu = { shell.open(RoomEdge.LEFT) }) {
                 when (shownPane) {
                     PlaceKind.RECYCLE_BIN -> RecycleBinPane(
-                        records = remember(recycleVersion, refreshKey) { recycleBin.records() },
-                        onRestore = { id ->
-                            scope.launch {
-                                runCatching { recycleBin.restore(id, conflictPolicy = ConflictPolicy.KEEP_BOTH) }
-                                    .onSuccess { refresh() }
-                                    .onFailure { toast(it.message ?: "Restore failed") }
-                                recycleVersion += 1
+                        legacyBinCount = legacyBinNames.size,
+                        onTidyLegacyBins = {
+                            val tab = activeTab
+                            if (tab != null) scope.launch {
+                                runCatching {
+                                    recycleBin.legacyRecycleFolders(tab.treeUri).forEach { legacy ->
+                                        recycleBin.tidyLegacyRecycleFolder(tab.treeUri, legacy)
+                                    }
+                                }
+                                    .onSuccess { toast("Older recycle folders tidied"); refresh() }
+                                    .onFailure { toast(it.message ?: "Unable to tidy the older recycle folders") }
                             }
                         },
-                        onDelete = { id ->
+                        records = recycleRecords,
+                        onRestore = { id ->
                             scope.launch {
-                                runCatching { recycleBin.permanentlyDelete(id, confirmed = true) }
-                                    .onFailure { toast(it.message ?: "Permanent deletion failed") }
-                                recycleVersion += 1
+                                runCatching {
+                                    operationRunner.run(FileOperationType.RESTORE, "Restoring") {
+                                        recycleBin.restore(id, conflictPolicy = ConflictPolicy.KEEP_BOTH)
+                                    }.await()
+                                }
+                                    .onSuccess { refresh() }
+                                    .onFailure { failure ->
+                                        if (failure is OriginalFolderGoneException) {
+                                            toast("Its folder is gone. Choose where to put it.")
+                                            pendingRestoreId = id
+                                            restoreFolderPicker.launch(null)
+                                        } else {
+                                            toast(failure.message ?: "Restore failed")
+                                        }
+                                    }
                             }
+                        },
+                        onDelete = { record ->
+                            permanentDeleteRequest = PermanentDeleteRequest(
+                                itemCount = 1,
+                                totalBytes = record.sizeBytes,
+                                itemName = record.originalDisplayName,
+                                onConfirmed = {
+                                    scope.launch {
+                                        runCatching { recycleBin.permanentlyDelete(record.itemId, confirmed = true) }
+                                            .onFailure { toast(it.message ?: "Permanent deletion failed") }
+                                    }
+                                },
+                            )
+                        },
+                        onEmptyBin = { records ->
+                            permanentDeleteRequest = PermanentDeleteRequest(
+                                itemCount = records.size,
+                                totalBytes = totalKnownBytes(records.map { it.sizeBytes }),
+                                onConfirmed = {
+                                    scope.launch {
+                                        val before = records.size
+                                        runCatching { recycleBin.emptyBin(confirmed = true) }
+                                            .onSuccess { deleted ->
+                                                toast(
+                                                    if (deleted < before) "${before - deleted} items could not be deleted"
+                                                    else "Recycle bin emptied",
+                                                )
+                                            }
+                                            .onFailure { toast(it.message ?: "Unable to empty the recycle bin") }
+                                    }
+                                },
+                            )
                         },
                     )
                     PlaceKind.RECOVERY -> recoveryRoom()
@@ -1030,10 +1347,11 @@ private fun FylzV1Workspace(
                         onTapToPreviewChange = { tapToPreview = it; browserPrefs.tapToPreview = it },
                         perFolderView = perFolderView,
                         onPerFolderViewChange = { perFolderView = it; browserPrefs.perFolderView = it },
+                        searchOnLeft = searchOnLeft,
+                        onSearchOnLeftChange = { searchOnLeft = it; browserPrefs.searchOnLeft = it },
                         onAction = { action ->
                             when (action) {
                                 ToolsAction.REMOTES -> remoteDialog = true
-                                ToolsAction.WEBDAV -> webDavDialog = true
                                 ToolsAction.TOOLS -> runCatching {
                                     context.startActivity(Intent(context, PostV1ToolsActivity::class.java))
                                 }.onFailure { toast("Tools are unavailable on this build") }
@@ -1105,7 +1423,7 @@ private fun FylzV1Workspace(
                                     DropdownMenuItem(
                                         text = { Text(clipboard?.let { "Paste ${it.label}" } ?: "Paste") },
                                         leadingIcon = { Icon(Icons.Outlined.ContentPaste, null) },
-                                        enabled = clipboard != null && !loading,
+                                        enabled = clipboard != null && !loading && runningOperations.isEmpty(),
                                         onClick = { moreExpanded = false; paste() },
                                     )
                                     DropdownMenuItem(
@@ -1187,11 +1505,12 @@ private fun FylzV1Workspace(
                                             loading = true
                                             runCatching { fileTools.findDuplicates(entries.filterNot { it.isDirectory }.map { it.uri }) }
                                                 .onSuccess { groups ->
-                                                    duplicateResult = if (groups.isEmpty()) {
+                                                    val names = entries.associate { it.uri to it.name }
+                                                    resultDialog = "Duplicate files" to if (groups.isEmpty()) {
                                                         "No duplicate files found in this folder."
                                                     } else {
                                                         groups.joinToString("\n\n") { group ->
-                                                            "${group.items.size} files · ${formatBytes(group.sizeBytes)}\n${group.items.joinToString("\n")}" 
+                                                            "${group.items.size} files · ${formatBytes(group.sizeBytes)}\n${group.items.joinToString("\n") { names[it] ?: it.toString() }}"
                                                         }
                                                     }
                                                 }
@@ -1216,7 +1535,7 @@ private fun FylzV1Workspace(
                 if (selectedEntries.isEmpty() && held != null && activeTab != null) {
                     PasteBar(
                         clipboard = held,
-                        busy = loading,
+                        busy = loading || runningOperations.any { it.type == FileOperationType.COPY || it.type == FileOperationType.MOVE },
                         onPaste = ::paste,
                         onClear = { clipboard = null },
                     )
@@ -1227,7 +1546,12 @@ private fun FylzV1Workspace(
                         onClipCut = { copyToClipboard(ClipboardMode.CUT) },
                         onClipCopy = { copyToClipboard(ClipboardMode.COPY) },
                         canRename = selectedEntries.size == 1,
-                        canExtract = selectedEntries.size == 1 && selectedEntries.first().kind == EntryKind.ARCHIVE,
+                        // Search results and collections come from many folders; a numbered rename
+                        // checks for clashes in one, so it is offered only inside a folder.
+                        canBatchRename = collection == null && !(searchRecursive && query.isNotBlank()),
+                        canExtract = selectedEntries.size == 1 &&
+                            selectedEntries.first().kind == EntryKind.ARCHIVE &&
+                            isZipFamilyArchive(selectedEntries.first().name),
                         canPdfTools = selectedEntries.isNotEmpty() &&
                             selectedEntries.all { it.kind == EntryKind.PDF },
                         onPdfTools = { pdfDialog = true },
@@ -1238,9 +1562,19 @@ private fun FylzV1Workspace(
                         onTags = { tagDialog = true },
                         onArchive = { archiveCreator.launch("Fylz-${System.currentTimeMillis()}.zip") },
                         onExtract = {
-                            pendingArchiveUri = selectedEntries.first().uri
-                            pendingDestinationAction = PendingDestinationAction.EXTRACT
-                            destinationPicker.launch(null)
+                            val archiveUri = selectedEntries.first().uri
+                            pendingArchiveUri = archiveUri
+                            extractPassword = ""
+                            scope.launch {
+                                val encrypted = runCatching { archiveService.inspectZip(archiveUri).encrypted }
+                                    .getOrDefault(false)
+                                if (encrypted) {
+                                    extractPasswordDialog = true
+                                } else {
+                                    pendingDestinationAction = PendingDestinationAction.EXTRACT
+                                    destinationPicker.launch(null)
+                                }
+                            }
                         },
                         onBatchRename = { batchRenameDialog = true },
                         onShare = {
@@ -1271,6 +1605,15 @@ private fun FylzV1Workspace(
                         LibraryRail(
                             activeTab = activeTab,
                             favorites = library.favorites(),
+                            onOpenFavorite = { favorite ->
+                                val tree = runCatching {
+                                    DocumentsContract.buildTreeDocumentUri(
+                                        favorite.uri.authority,
+                                        DocumentsContract.getTreeDocumentId(favorite.uri),
+                                    )
+                                }.getOrNull()
+                                if (tree != null) openTabAt(tree, FolderLocation(favorite.uri, favorite.name))
+                            },
                             onToggleFavorite = {
                                 activeTab?.let { tab ->
                                     library.toggleFavorite(tab.current.uri, tab.current.name)
@@ -1310,7 +1653,8 @@ private fun FylzV1Workspace(
                         onDetailRungs = { rungs -> changeView(mode = DetailLadder.stepped(viewMode, rungs)) },
                         loadFolderPreview = folderPreviewLoader,
                         loading = loading,
-                        operationMessage = operationMessage,
+                        runningOperations = runningOperations,
+                        onCancelOperation = operationRunner::cancel,
                         onOpenStorageRoot = ::openStorageRoot,
                         onPickFolder = { root -> rootPicker.launch(root?.initialUri) },
                         onOpenRemotes = { remoteDialog = true },
@@ -1326,7 +1670,7 @@ private fun FylzV1Workspace(
                         collection = collection,
                         onOpenStorageManagement = { pane = PlaceKind.RECOVERY },
                         onOpenRecycleBin = { pane = PlaceKind.RECYCLE_BIN },
-                        recycleCount = remember(recycleVersion, refreshKey) { recycleBin.records().size },
+                        recycleCount = recycleRecords.size,
                         shredding = shredding,
                         onShredAll = {
                             if (!shredding) {
@@ -1353,19 +1697,14 @@ private fun FylzV1Workspace(
                                         toast(e.message ?: "Could not read the recycle bin")
                                     } finally {
                                         shredding = false
-                                        recycleVersion += 1
                                     }
                                 }
                             }
                         },
                         onQueryChange = { query = it },
-                        onNavigateUp = {
-                            val tab = activeTab ?: return@FileBrowser
-                            val index = tabs.indexOfFirst { it.id == tab.id }
-                            if (index >= 0 && tab.locations.size > 1) {
-                                tabs[index] = tab.copy(locations = tab.locations.dropLast(1))
-                            }
-                        },
+                        onNavigateUp = { navigateUp() },
+                        searchOnLeft = searchOnLeft,
+                        onSearchSideChange = { searchOnLeft = it; browserPrefs.searchOnLeft = it },
                         onItemGesture = ::onItemGesture,
                         cutUris = clipboard?.takeIf { it.mode == ClipboardMode.CUT }
                             ?.items?.map { it.uri }?.toSet().orEmpty(),
@@ -1389,18 +1728,11 @@ private fun FylzV1Workspace(
                             entry = focusedEntry,
                             textContent = previewText,
                             textTruncated = previewTruncated,
+                            textEncodingOk = previewEncodingOk,
                             loading = previewLoading,
                             editorValue = editorValue,
                             onEditorValueChange = { editorValue = it },
-                            onSave = {
-                                focusedEntry?.let { entry ->
-                                    scope.launch {
-                                        runCatching { repository.writeText(entry.uri, editorValue) }
-                                            .onSuccess { previewText = editorValue; toast("Saved") }
-                                            .onFailure { toast(it.message ?: "Unable to save") }
-                                    }
-                                }
-                            },
+                            onSave = { saveEditorText() },
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                         )
                         }
@@ -1413,37 +1745,43 @@ private fun FylzV1Workspace(
         if (!wide && previewMode != PreviewMode.HIDDEN) {
             focusedEntry?.let { entry ->
                 var editingPreview by remember(entry.uri) { mutableStateOf(false) }
+                // Skip in the media controls: the neighbouring video or track of the same kind in this folder.
+                val siblings = remember(entry.uri, visibleEntries) {
+                    if (entry.kind == EntryKind.VIDEO || entry.kind == EntryKind.AUDIO) visibleEntries.filter { it.kind == entry.kind } else emptyList()
+                }
+                val at = siblings.indexOfFirst { it.uri == entry.uri }
                 QuickPreviewCard(
                     entry = entry,
                     selected = entry.uri in selectedUris,
-                    editable = io.github.mbaliga.fylz.util.FileType.isEditable(entry.kind),
+                    // Only what was read whole and decoded cleanly can be saved without losing data.
+                    editable = previewKind?.let(FileType::isEditable) == true && !previewLoading && !previewTruncated && previewEncodingOk,
                     editing = editingPreview,
+                    isFolder = entry.isDirectory,
                     onToggleEdit = { editingPreview = !editingPreview },
-                    onSave = {
-                        scope.launch {
-                            runCatching { repository.writeText(entry.uri, editorValue) }
-                                .onSuccess { previewText = editorValue; toast("Saved") }
-                                .onFailure { toast(it.message ?: "Unable to save") }
-                        }
-                    },
-                    onOpen = { openExternal(entry) },
+                    onSave = { saveEditorText() },
+                    onOpen = { if (entry.isDirectory) { focusedEntry = null; openEntry(entry) } else openExternal(entry) },
                     onToggleSelect = { selecting = true; toggleSelected(entry) },
-                    onClose = { focusedEntry = null },
+                    onClose = { leavingEditor { focusedEntry = null } },
                 ) {
-                    PreviewPane(
-                        entry = entry,
-                        textContent = previewText,
-                        textTruncated = previewTruncated,
-                        loading = previewLoading,
-                        editorValue = editorValue,
-                        onEditorValueChange = { editorValue = it },
-                        onSave = {
-                            scope.launch { repository.writeText(entry.uri, editorValue) }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        embedded = true,
-                        editing = editingPreview,
-                    )
+                    if (entry.isDirectory) {
+                        FolderPreviewBody(entry, folderChildrenLoader, onPreview = { peek(it, select = false) })
+                    } else {
+                        PreviewPane(
+                            entry = entry,
+                            textContent = previewText,
+                            textTruncated = previewTruncated,
+                            textEncodingOk = previewEncodingOk,
+                            loading = previewLoading,
+                            editorValue = editorValue,
+                            onEditorValueChange = { editorValue = it },
+                            onSave = { saveEditorText() },
+                            modifier = Modifier.fillMaxSize(),
+                            embedded = true,
+                            editing = editingPreview,
+                            onPreviousMedia = siblings.getOrNull(at - 1)?.takeIf { at > 0 }?.let { prev -> { peek(prev, select = false) } },
+                            onNextMedia = siblings.getOrNull(at + 1)?.takeIf { at >= 0 }?.let { next -> { peek(next, select = false) } },
+                        )
+                    }
                 }
             }
         }
@@ -1509,27 +1847,90 @@ private fun FylzV1Workspace(
     }
 
     if (batchRenameDialog) {
+        // Numbered in the order the folder shows them, whatever order they were ticked in.
+        val renameSelection = visibleEntries.filter { it.uri in selectedUris }.map { it.uri to it.name }
         BatchRenameDialog(
-            count = selectedEntries.size,
+            selection = renameSelection,
+            planPreview = { prefix -> fileTools.planBatchRename(renameSelection, prefix) },
             onDismiss = { batchRenameDialog = false },
             onConfirm = { prefix ->
                 batchRenameDialog = false
-                scope.launch {
-                    val plans = fileTools.planBatchRename(selectedEntries.map { it.uri to it.name }, prefix)
-                    runCatching { fileTools.executeBatchRename(plans) }
-                        .onSuccess { clearSelection(); refresh() }
-                        .onFailure { toast(it.message ?: "Batch rename failed") }
+                val tab = activeTab
+                if (tab == null) {
+                    toast("No folder is open")
+                } else {
+                    scope.launch {
+                        runCatching {
+                            val plans = fileTools.planBatchRename(renameSelection, prefix)
+                            fileTools.executeBatchRename(tab.current.uri, plans)
+                        }
+                            .onSuccess { clearSelection(); refresh() }
+                            .onFailure { toast(it.message ?: "Batch rename failed") }
+                    }
                 }
             },
         )
     }
 
-    duplicateResult?.let { result ->
+    discardEdits?.let { proceed ->
         AlertDialog(
-            onDismissRequest = { duplicateResult = null },
-            title = { Text("Duplicate files") },
-            text = { Text(result) },
-            confirmButton = { TextButton(onClick = { duplicateResult = null }) { Text("Done") } },
+            onDismissRequest = { discardEdits = null },
+            title = { Text("Discard your changes?") },
+            text = { Text("${focusedEntry?.name.orEmpty()} has changes that are not saved.") },
+            confirmButton = {
+                TextButton(onClick = { discardEdits = null; proceed() }) { Text("Discard") }
+            },
+            dismissButton = { TextButton(onClick = { discardEdits = null }) { Text("Keep editing") } },
+        )
+    }
+
+    permanentDeleteRequest?.let { request ->
+        PermanentDeleteConfirmationDialog(
+            itemCount = request.itemCount,
+            totalBytes = request.totalBytes,
+            itemName = request.itemName,
+            onDismiss = { permanentDeleteRequest = null },
+            onConfirm = {
+                permanentDeleteRequest = null
+                request.onConfirmed()
+            },
+        )
+    }
+
+    resultDialog?.let { (title, text) ->
+        AlertDialog(
+            onDismissRequest = { resultDialog = null },
+            title = { Text(title) },
+            text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { resultDialog = null }) { Text("Done") } },
+        )
+    }
+
+    if (extractPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { extractPasswordDialog = false; pendingArchiveUri = null },
+            title = { Text("Archive password") },
+            text = {
+                PasswordField(
+                    value = extractPassword,
+                    onValueChange = { extractPassword = it },
+                    label = "Password",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        extractPasswordDialog = false
+                        pendingDestinationAction = PendingDestinationAction.EXTRACT
+                        destinationPicker.launch(null)
+                    },
+                    enabled = extractPassword.isNotEmpty(),
+                ) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { extractPasswordDialog = false; pendingArchiveUri = null }) { Text("Cancel") }
+            },
         )
     }
 
@@ -1552,7 +1953,7 @@ private fun FylzV1Workspace(
                             userApprovedTransmission = approved,
                         )
                     }.onSuccess { proposal ->
-                        duplicateResult = buildString {
+                        resultDialog = "AI organization proposal" to buildString {
                             append(proposal.summary)
                             proposal.suggestedFolder?.let { append("\n\nFolder: ").append(it) }
                             proposal.suggestedName?.let { append("\nName: ").append(it) }
@@ -1560,6 +1961,8 @@ private fun FylzV1Workspace(
                             append("\n\nNo changes were applied.")
                         }
                     }.onFailure { toast(it.message ?: "AI proposal failed") }
+                    // The dialog asks for the key each time, so there is no reason to keep it.
+                    aiVault.remove("custom")
                 }
             },
         )
@@ -1567,6 +1970,7 @@ private fun FylzV1Workspace(
 
     if (pdfDialog) {
         PdfToolsDialog(
+            // Merge order follows selection order, not the folder listing's order.
             sources = selectedEntries.filter { it.kind == EntryKind.PDF }.map { it.uri },
             service = pdfTools,
             onDismiss = { pdfDialog = false },
@@ -1592,29 +1996,7 @@ private fun FylzV1Workspace(
         RemoteConnectionsDialog(
             store = remoteStore,
             onDismiss = { remoteDialog = false },
-            onError = ::toast,
-        )
-    }
-
-    if (webDavDialog) {
-        WebDavDialog(
-            onDismiss = { webDavDialog = false },
-            onConnect = { baseUrl, username, password, path ->
-                webDavDialog = false
-                scope.launch {
-                    runCatching {
-                        webDav.list(
-                            WebDavConfig("webdav", "WebDAV", baseUrl, username),
-                            path,
-                            password.toCharArray(),
-                        )
-                    }.onSuccess { remote ->
-                        duplicateResult = if (remote.isEmpty()) "Remote folder is empty." else remote.joinToString("\n") {
-                            (if (it.directory) "📁 " else "") + it.name
-                        }
-                    }.onFailure { toast(it.message ?: "WebDAV connection failed") }
-                }
-            },
+            onMessage = ::toast,
         )
     }
 }
@@ -1623,6 +2005,7 @@ private fun FylzV1Workspace(
 private fun LibraryRail(
     activeTab: FolderTab?,
     favorites: List<io.github.mbaliga.fylz.library.FavoriteLocation>,
+    onOpenFavorite: (io.github.mbaliga.fylz.library.FavoriteLocation) -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenRoot: () -> Unit,
     onRecycle: () -> Unit,
@@ -1633,7 +2016,7 @@ private fun LibraryRail(
             Text("Workspace", style = MaterialTheme.typography.titleMedium)
             FilledTonalButton(onClick = onOpenRoot, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.FolderOpen, null)
-                Text("Open root", Modifier.padding(start = 8.dp))
+                Text("Home", Modifier.padding(start = 8.dp))
             }
             OutlinedButton(onClick = onToggleFavorite, enabled = activeTab != null, modifier = Modifier.fillMaxWidth()) {
                 Icon(
@@ -1646,11 +2029,23 @@ private fun LibraryRail(
                 Icon(Icons.Outlined.RestoreFromTrash, null)
                 Text("Recycle Bin", Modifier.padding(start = 8.dp))
             }
-            HorizontalDivider()
-            Text("FAVOURITES", style = MaterialTheme.typography.labelSmall)
-            favorites.forEach { Text(it.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            Spacer(Modifier.weight(1f))
-            Text("SAF providers supply local, cloud, USB, SMB and SFTP roots installed on the device.", style = MaterialTheme.typography.labelSmall)
+            if (favorites.isNotEmpty()) {
+                HorizontalDivider()
+                Text("FAVOURITES", style = MaterialTheme.typography.labelSmall)
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    favorites.forEach { favorite ->
+                        Text(
+                            favorite.name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenFavorite(favorite) }
+                                .padding(vertical = 10.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1672,7 +2067,8 @@ private fun FileBrowser(
     onDetailRungs: (Int) -> Unit,
     loadFolderPreview: FolderPreviewLoader?,
     loading: Boolean,
-    operationMessage: String?,
+    runningOperations: List<RunningOperation>,
+    onCancelOperation: (String) -> Unit,
     onOpenStorageRoot: (StorageRoot) -> Unit,
     onPickFolder: (StorageRoot?) -> Unit,
     onOpenRemotes: () -> Unit,
@@ -1688,6 +2084,8 @@ private fun FileBrowser(
     onShredAll: () -> Unit,
     onQueryChange: (String) -> Unit,
     onNavigateUp: () -> Unit,
+    searchOnLeft: Boolean,
+    onSearchSideChange: (Boolean) -> Unit,
     onItemGesture: (FileEntry, ItemGesture) -> Unit,
     cutUris: Set<Uri>,
     listState: LazyListState,
@@ -1729,7 +2127,13 @@ private fun FileBrowser(
         return
     }
 
-    Column(modifier) {
+    // Search is a floating button, not a field that is always there: it opens the field on demand.
+    var searchOpen by remember { mutableStateOf(false) }
+    val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(searchOpen) { if (searchOpen) runCatching { searchFocus.requestFocus() } }
+    val searching = searchOpen || query.isNotBlank()
+    Box(modifier) {
+    Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onNavigateUp,
@@ -1738,14 +2142,29 @@ private fun FileBrowser(
             ) {
                 Icon(Icons.Outlined.ArrowBack, stringResource(R.string.browser_parent_folder))
             }
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                placeholder = { Text(stringResource(R.string.browser_search_placeholder)) },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
+            if (searching) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    trailingIcon = {
+                        IconButton(onClick = { onQueryChange(""); searchOpen = false }) {
+                            Icon(Icons.Outlined.Close, "Close search")
+                        }
+                    },
+                    placeholder = { Text(stringResource(R.string.browser_search_placeholder)) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).focusRequester(searchFocus),
+                )
+            } else {
+                Text(
+                    activeTab.current.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp),
+                )
+            }
         }
 
         if (query.isNotBlank()) {
@@ -1788,6 +2207,15 @@ private fun FileBrowser(
         )
         HorizontalDivider()
 
+        if (runningOperations.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                runningOperations.forEach { operation ->
+                    OperationProgressRow(operation, onCancel = { onCancelOperation(operation.id) })
+                }
+            }
+            HorizontalDivider()
+        }
+
         if (searchRecursive && query.isNotBlank()) {
             SearchResults(
                 progress = searchProgress,
@@ -1801,7 +2229,7 @@ private fun FileBrowser(
 
         if (loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(operationMessage ?: "Working…")
+                Text("Working…")
             }
         } else if (entries.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1884,6 +2312,109 @@ private fun FileBrowser(
             }
         }
     }
+    if (!selecting && !searching) {
+        SearchFab(
+            onLeft = searchOnLeft,
+            onSearch = { searchOpen = true; onSearchRecursiveChange(false) },
+            onSearchBelow = { searchOpen = true; onSearchRecursiveChange(true) },
+            onCollection = onOpenCollection,
+            onSwapSide = { onSearchSideChange(!searchOnLeft) },
+            modifier = Modifier.align(if (searchOnLeft) Alignment.BottomStart else Alignment.BottomEnd),
+        )
+    }
+    }
+}
+
+/**
+ * The floating search button. A tap starts a search in this folder; a long press opens the other
+ * ways to search (below this folder, by kind) and the switch to move the button to the other side.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SearchFab(
+    onLeft: Boolean,
+    onSearch: () -> Unit,
+    onSearchBelow: () -> Unit,
+    onCollection: (LauncherCategory) -> Unit,
+    onSwapSide: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box(modifier.navigationBarsPadding().padding(20.dp)) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .size(58.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .combinedClickable(onClick = onSearch, onLongClick = { menu = true }, role = Role.Button, onClickLabel = "Search", onLongClickLabel = "More search options")
+                .semantics { contentDescription = "Search" },
+        ) {
+            Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(26.dp)) }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Search this folder") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, onClick = { menu = false; onSearch() })
+            DropdownMenuItem(text = { Text("Search everything below") }, leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) }, onClick = { menu = false; onSearchBelow() })
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text("All images") }, leadingIcon = { Icon(Icons.Outlined.Image, null) }, onClick = { menu = false; onCollection(LauncherCategory.IMAGES) })
+            DropdownMenuItem(text = { Text("All videos") }, leadingIcon = { Icon(Icons.Outlined.VideoFile, null) }, onClick = { menu = false; onCollection(LauncherCategory.VIDEOS) })
+            DropdownMenuItem(text = { Text("All documents") }, leadingIcon = { Icon(Icons.Outlined.Description, null) }, onClick = { menu = false; onCollection(LauncherCategory.DOCUMENTS) })
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text(if (onLeft) "Move button to the right" else "Move button to the left") },
+                leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) },
+                onClick = { menu = false; onSwapSide() },
+            )
+        }
+    }
+}
+
+/** One row of an in-flight operation (P0.5): its label, a determinate progress bar when bytes or
+ * item counts are known and an indeterminate one otherwise, and a Cancel button. */
+@Composable
+private fun OperationProgressRow(operation: RunningOperation, onCancel: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(operation.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                operationProgressDetail(operation)?.let { detail ->
+                    Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            IconButton(onClick = onCancel) {
+                Icon(Icons.Outlined.Close, "Cancel ${operation.label}")
+            }
+        }
+        val fraction = operationProgressFraction(operation)
+        if (fraction != null) {
+            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+        } else {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+private fun operationProgressFraction(operation: RunningOperation): Float? {
+    val totalBytes = operation.totalBytes
+    return when {
+        totalBytes != null && totalBytes > 0 ->
+            (operation.completedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+        operation.itemCount > 0 ->
+            (operation.itemIndex.toFloat() / operation.itemCount.toFloat()).coerceIn(0f, 1f)
+        else -> null
+    }
+}
+
+private fun operationProgressDetail(operation: RunningOperation): String? {
+    val totalBytes = operation.totalBytes
+    return when {
+        totalBytes != null && totalBytes > 0 ->
+            "${formatBytes(operation.completedBytes)} of ${formatBytes(totalBytes)}"
+        operation.itemCount > 0 -> "Item ${operation.itemIndex} of ${operation.itemCount}"
+        else -> null
+    }
 }
 
 @Composable
@@ -1942,6 +2473,7 @@ private fun SearchResults(
 private fun SelectionActionBar(
     count: Int,
     canRename: Boolean,
+    canBatchRename: Boolean,
     canExtract: Boolean,
     canPdfTools: Boolean,
     onPdfTools: () -> Unit,
@@ -1976,7 +2508,7 @@ private fun SelectionActionBar(
             ActionButton(Icons.Outlined.Tag, "Tags", onTags)
             ActionButton(Icons.Outlined.Archive, "Archive", onArchive)
             ActionButton(Icons.Outlined.FolderOpen, "Extract", onExtract, canExtract)
-            ActionButton(Icons.Outlined.TextSnippet, "Batch rename", onBatchRename)
+            ActionButton(Icons.Outlined.TextSnippet, "Batch rename", onBatchRename, canBatchRename)
             ActionButton(Icons.Outlined.PictureAsPdf, "PDF tools", onPdfTools, canPdfTools)
             ActionButton(Icons.Outlined.Share, "Share", onShare)
             TextButton(onClick = onClear) { Text("Clear") }
@@ -2047,14 +2579,72 @@ private fun TagDialog(initial: String, onDismiss: () -> Unit, onConfirm: (String
 }
 
 @Composable
-private fun BatchRenameDialog(count: Int, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+private fun BatchRenameDialog(
+    selection: List<Pair<Uri, String>>,
+    planPreview: (String) -> List<io.github.mbaliga.fylz.operations.BatchRenamePlan>,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
     var prefix by remember { mutableStateOf("File-") }
+    // planBatchRename is pure (no I/O) but throws on a prefix it can't turn into legal names
+    // (P0.4) -- runCatching turns that into an inline error instead of crashing the dialog.
+    val preview = remember(prefix, selection) { runCatching { planPreview(prefix) } }
+    val error = preview.exceptionOrNull()?.message
+    val plans = preview.getOrNull().orEmpty()
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Batch rename $count items") },
-        text = { OutlinedTextField(prefix, { prefix = it }, label = { Text("Prefix") }) },
-        confirmButton = { Button(onClick = { onConfirm(prefix) }, enabled = prefix.isNotBlank()) { Text("Rename") } },
+        title = { Text("Batch rename ${selection.size} items") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    prefix,
+                    { prefix = it },
+                    label = { Text("Prefix") },
+                    isError = error != null,
+                    supportingText = { if (error != null) Text(error) },
+                    singleLine = true,
+                )
+                if (plans.isNotEmpty()) {
+                    LazyColumn(Modifier.height(240.dp)) {
+                        items(plans, key = { it.source.toString() }) { plan ->
+                            Text(
+                                "${plan.oldName} → ${plan.newName}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(prefix) }, enabled = error == null && plans.isNotEmpty()) { Text("Rename") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** A masked secret field with a show/hide toggle (P0.10) -- used for anything that shoulder-surfing
+ * shouldn't reveal: an AI provider API key, a WebDAV password, an archive password. */
+@Composable
+private fun PasswordField(value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        modifier = modifier,
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }) {
+                Icon(
+                    if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    contentDescription = if (visible) "Hide $label" else "Show $label",
+                )
+            }
+        },
     )
 }
 
@@ -2069,10 +2659,14 @@ private fun AiDialog(entry: FileEntry?, onDismiss: () -> Unit, onRun: (String, S
         title = { Text("AI organization proposal") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Only ${entry?.name.orEmpty()} and bounded preview text will be sent. Fylz will not apply changes automatically.")
+                Text(
+                    "Sends the name and type of ${entry?.name.orEmpty()}, and up to 24,000 characters of its text if it is a " +
+                        "text file, to the endpoint below. Nothing else is sent, no change is made to your files, and the key is " +
+                        "not kept.",
+                )
                 OutlinedTextField(endpoint, { endpoint = it }, label = { Text("OpenAI-compatible endpoint") })
                 OutlinedTextField(model, { model = it }, label = { Text("Model") })
-                OutlinedTextField(key, { key = it }, label = { Text("API key") })
+                PasswordField(key, { key = it }, label = "API key")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(approved, { approved = it })
                     Text("I approve this transmission")
@@ -2088,31 +2682,14 @@ private fun AiDialog(entry: FileEntry?, onDismiss: () -> Unit, onRun: (String, S
     )
 }
 
-@Composable
-private fun WebDavDialog(onDismiss: () -> Unit, onConnect: (String, String, String, String) -> Unit) {
-    var url by remember { mutableStateOf("https://") }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var path by remember { mutableStateOf("/") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("WebDAV") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(url, { url = it }, label = { Text("HTTPS server URL") })
-                OutlinedTextField(username, { username = it }, label = { Text("Username") })
-                OutlinedTextField(password, { password = it }, label = { Text("Password") })
-                OutlinedTextField(path, { path = it }, label = { Text("Path") })
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onConnect(url, username, password, path) }, enabled = url.startsWith("https://") && username.isNotBlank()) {
-                Text("List folder")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
+private fun FileOperationService.Progress.toOperationProgress(verb: String): OperationProgress = OperationProgress(
+    label = "$verb $displayName",
+    // The service counts items from zero; people do not.
+    itemIndex = itemIndex + 1,
+    itemCount = itemCount,
+    completedBytes = completedBytes,
+    totalBytes = totalBytes,
+)
 
 private fun fileIcon(kind: EntryKind) = when (kind) {
     EntryKind.ARCHIVE -> Icons.Outlined.Archive
@@ -2250,7 +2827,7 @@ private fun PeekCards(count: Int, focusedIndex: Int, openness: () -> Float) {
 }
 
 /** What a row in the tools room does. */
-private enum class ToolsAction { REMOTES, WEBDAV, TOOLS, INDEX }
+private enum class ToolsAction { REMOTES, TOOLS, INDEX }
 
 /**
  * Settings: the app's own tools and appearance, shown in the pane when Settings is the focused
@@ -2272,8 +2849,16 @@ private fun SettingsPane(
     onTapToPreviewChange: (Boolean) -> Unit,
     perFolderView: Boolean,
     onPerFolderViewChange: (Boolean) -> Unit,
+    searchOnLeft: Boolean,
+    onSearchOnLeftChange: (Boolean) -> Unit,
     onAction: (ToolsAction) -> Unit,
 ) {
+    val context = LocalContext.current
+    var showPrivacy by remember { mutableStateOf(false) }
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+    }
+    if (showPrivacy) PrivacyPolicyDialog(onDismiss = { showPrivacy = false })
     Column(
         Modifier
             .fillMaxSize()
@@ -2284,7 +2869,6 @@ private fun SettingsPane(
         Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 12.dp))
         RoomHeading("Locations")
         ToolsRow(stringResource(R.string.remotes_title)) { onAction(ToolsAction.REMOTES) }
-        ToolsRow("Quick WebDAV listing") { onAction(ToolsAction.WEBDAV) }
 
         Spacer(Modifier.size(16.dp))
         RoomHeading("Tools")
@@ -2295,7 +2879,7 @@ private fun SettingsPane(
         RoomHeading("Files")
         SettingSwitch(
             title = "Tap to preview",
-            detail = "Tapping a file opens its quick preview instead of the file. A long press then previews and selects it.",
+            detail = "Tapping a file opens its quick preview instead of the file. A long press shows the preview either way.",
             checked = tapToPreview,
             onCheckedChange = onTapToPreviewChange,
         )
@@ -2304,6 +2888,12 @@ private fun SettingsPane(
             detail = "Each folder keeps its own list or grid and sort order. Off uses one view everywhere.",
             checked = perFolderView,
             onCheckedChange = onPerFolderViewChange,
+        )
+        SettingSwitch(
+            title = "Search button on the left",
+            detail = "The floating search button sits at the bottom right by default. Long press it for more options.",
+            checked = searchOnLeft,
+            onCheckedChange = onSearchOnLeftChange,
         )
 
         Spacer(Modifier.size(16.dp))
@@ -2332,7 +2922,31 @@ private fun SettingsPane(
                 )
             }
         }
+
+        Spacer(Modifier.size(16.dp))
+        RoomHeading("About")
+        ToolsRow("Privacy policy") { showPrivacy = true }
+        Text(
+            "Fylz $version",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 12.dp),
+        )
     }
+}
+
+/** The privacy policy that ships with this version, so it can be read offline and before any grant. */
+@Composable
+private fun PrivacyPolicyDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val policy = remember {
+        context.resources.openRawResource(R.raw.privacy_policy).bufferedReader().use { it.readText() }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { MarkdownPreview(policy, Modifier.heightIn(max = 520.dp)) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
 }
 
 /** The recycle bin as a pane: what was recycled, and what can come back. */
@@ -2340,10 +2954,22 @@ private fun SettingsPane(
 private fun RecycleBinPane(
     records: List<io.github.mbaliga.fylz.operations.RecycleRecord>,
     onRestore: (String) -> Unit,
-    onDelete: (String) -> Unit,
+    onDelete: (io.github.mbaliga.fylz.operations.RecycleRecord) -> Unit,
+    onEmptyBin: (List<io.github.mbaliga.fylz.operations.RecycleRecord>) -> Unit,
+    legacyBinCount: Int,
+    onTidyLegacyBins: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
         Text("Recycle bin", style = MaterialTheme.typography.headlineMedium)
+        if (legacyBinCount > 0) {
+            Text(
+                "This storage has $legacyBinCount recycle folder${if (legacyBinCount == 1) "" else "s"} from an older " +
+                    "version of Fylz. Their items are listed below and are safe where they are.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = onTidyLegacyBins) { Text("Move them into the recycle bin") }
+        }
         Text(
             if (records.isEmpty()) "Nothing here. Items are never removed automatically."
             else "${records.size} item${if (records.size == 1) "" else "s"}. Nothing is removed automatically.",
@@ -2351,13 +2977,16 @@ private fun RecycleBinPane(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
         )
+        if (records.isNotEmpty()) {
+            TextButton(onClick = { onEmptyBin(records) }) { Text("Empty recycle bin") }
+        }
         LazyColumn(Modifier.fillMaxSize()) {
             items(records, key = { it.itemId }) { record ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     Text(record.originalDisplayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row {
                         TextButton(onClick = { onRestore(record.itemId) }) { Text("Restore") }
-                        TextButton(onClick = { onDelete(record.itemId) }) { Text("Delete permanently") }
+                        TextButton(onClick = { onDelete(record) }) { Text("Delete permanently") }
                     }
                     HorizontalDivider()
                 }

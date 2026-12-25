@@ -2,12 +2,25 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!--
+        Without this, Android 11+ hides every third-party DocumentsProvider from Fylz, USB drivers
+        and cloud apps included, and SafStorageProvider would list only the platform's own.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+        </intent>
+    </queries>
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Normal (non-dangerous) permission, no runtime request needed: required for
          HyleTabHaptics.settle()'s direct VibratorManager.vibrate() call. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Progress of a running backup. Asked for when the user saves a scheduled backup plan
+         (ui/BackupOverlay.kt); backups run without it, only silently. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!--
         Fylz is a file manager: full filesystem access is its default posture, not an opt-in
@@ -61,14 +74,26 @@
             </intent-filter>
         </provider>
 
+        <!--
+            ML Kit's on-device text recognition reports its usage to Google through this service. Fylz
+            promises no analytics, so the transport is left out; recognition itself does not use it.
+        -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            tools:node="remove" />
+
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
+        <!--
+            These three are not exported. The launcher shortcuts in res/xml/shortcuts.xml still open
+            them: Android starts a static shortcut on behalf of the app that published it.
+        -->
         <activity
             android:name=".PostV1ToolsActivity"
-            android:exported="true"
+            android:exported="false"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize" />
 
@@ -76,20 +101,16 @@
             IndexManagerActivity was never declared, which made the whole index/ package
             unreachable at runtime — starting it threw ActivityNotFoundException. Declared here
             and reached from the Tools surface and a launcher shortcut.
-
-            exported="true" matches its two sibling tool activities: a static launcher shortcut
-            is started by the launcher process, not by Fylz, so the target must be exported for the
-            shortcut in res/xml/shortcuts.xml to work.
         -->
         <activity
             android:name=".IndexManagerActivity"
-            android:exported="true"
+            android:exported="false"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".OperationHistoryActivity"
-            android:exported="true"
+            android:exported="false"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize" />
 
@@ -98,7 +119,10 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:resizeableActivity="true"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|density|uiMode">
+            <!-- configChanges: Compose handles these itself, so open tabs, the selection and an
+                 unsaved edit survive rotating, folding and resizing the window. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -146,6 +170,122 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
+
+        <!--
+            Home-screen widgets (docs/widgets.md). Providers are exported because launchers bind
+            them; each one only redraws widgets bound to it, whatever ids an intent names
+            (widget/FylzWidgets.kt, WidgetIds.owned). The clock,
+            time-zone and locale broadcasts are exempt from Android's implicit-broadcast limits and
+            redraw day words and strings; the media broadcasts redraw Space when a volume comes or
+            goes. The tick and action receivers below are reached only by Fylz's own explicit,
+            immutable PendingIntents.
+        -->
+        <receiver
+            android:name=".widget.SpaceWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_space_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_MOUNTED" />
+                <action android:name="android.intent.action.MEDIA_UNMOUNTED" />
+                <action android:name="android.intent.action.MEDIA_EJECT" />
+                <action android:name="android.intent.action.MEDIA_REMOVED" />
+                <action android:name="android.intent.action.MEDIA_BAD_REMOVAL" />
+                <data android:scheme="file" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_space_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.BackupsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_backups_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_backups_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.RecoveryWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_recovery_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_recovery_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.OperationsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_operations_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_operations_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.FoldersWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_folders_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_folders_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.IndexWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_index_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_index_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WidgetTickReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".widget.WidgetActionReceiver"
+            android:exported="false" />
+
     </application>
 
 </manifest>

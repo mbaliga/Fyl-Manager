@@ -1,6 +1,7 @@
 package io.github.mbaliga.fylz.browse
 
 import android.content.Context
+import io.github.mbaliga.fylz.model.ThemeMode
 import io.github.mbaliga.fylz.model.ViewMode
 
 /** How one folder is shown: list or grid, and its order. */
@@ -49,7 +50,7 @@ class BrowserPrefs(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences("fylz_browser", Context.MODE_PRIVATE)
 
-    /** Tap opens the quick preview instead of handing the file to another app (long press then previews and selects). On by default: the preview shows what is inside, and has an Open button. */
+    /** Tap opens the quick preview instead of handing the file to another app (a long press always previews). On by default: the preview shows what is inside, and has an Open button. */
     var tapToPreview: Boolean
         get() = prefs.getBoolean(KEY_TAP_TO_PREVIEW, true)
         set(value) { prefs.edit().putBoolean(KEY_TAP_TO_PREVIEW, value).apply() }
@@ -58,6 +59,16 @@ class BrowserPrefs(context: Context) {
     var perFolderView: Boolean
         get() = prefs.getBoolean(KEY_PER_FOLDER, true)
         set(value) { prefs.edit().putBoolean(KEY_PER_FOLDER, value).apply() }
+
+    /** Which side the floating search button sits on. Right by default. */
+    var searchOnLeft: Boolean
+        get() = prefs.getBoolean(KEY_SEARCH_LEFT, false)
+        set(value) { prefs.edit().putBoolean(KEY_SEARCH_LEFT, value).apply() }
+
+    /** Light, dark or the system's. Every screen of Fylz reads it, so they never disagree. */
+    var themeMode: ThemeMode
+        get() = ThemeMode.entries.firstOrNull { it.name == prefs.getString(KEY_THEME, null) } ?: ThemeMode.SYSTEM
+        set(value) { prefs.edit().putString(KEY_THEME, value.name).apply() }
 
     fun global(): FolderView = FolderViewCodec.decode(prefs.getString(KEY_GLOBAL, null)) ?: FolderView()
 
@@ -81,6 +92,8 @@ class BrowserPrefs(context: Context) {
     private companion object {
         const val KEY_TAP_TO_PREVIEW = "tap_to_preview"
         const val KEY_PER_FOLDER = "per_folder_view"
+        const val KEY_SEARCH_LEFT = "search_fab_left"
+        const val KEY_THEME = "theme_mode"
         const val KEY_GLOBAL = "global_view"
         const val FOLDER_PREFIX = "folder:"
     }

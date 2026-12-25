@@ -8,13 +8,16 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -52,18 +55,19 @@ import io.github.mbaliga.fylz.library.LibraryMetadataTransfer
 import java.text.DateFormat
 import java.util.Date
 import io.github.mbaliga.fylz.ui.theme.FylzTheme
+import io.github.mbaliga.fylz.browse.BrowserPrefs
 import io.github.mbaliga.fylz.model.AccentPreset
-import io.github.mbaliga.fylz.model.ThemeMode
 
 class PostV1ToolsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         // FylzTheme, not a bare MaterialTheme. This screen opened in the platform default
         // while the rest of the app was dark — the light-coloured Tools screen inside a
         // dark app that device testing turned up. An activity of Fylz is themed by Fylz.
         setContent {
             FylzTheme(
-                themeMode = ThemeMode.SYSTEM,
+                themeMode = BrowserPrefs(this).themeMode,
                 accentPreset = AccentPreset.MOSS,
                 dynamicColor = true,
             ) { PostV1ToolsScreen() }
@@ -146,12 +150,17 @@ private fun PostV1ToolsScreen() {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .safeDrawingPadding()
+            .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Tools", style = MaterialTheme.typography.headlineMedium)
+        Text("Tools", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
         Text(
-            "Local indexing, smart collections, metadata portability and advanced document/provider tools.",
+            "The local index, and a copy of your library's favourites, tags and saved searches.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
@@ -211,12 +220,6 @@ private fun PostV1ToolsScreen() {
             }
         }
 
-        ToolSection("More tools") {
-            Text(
-                "PDF/OCR, smart-rule editing, duplicate cleanup, signed model packs and remote-provider setup are being consolidated into this destination. Their deterministic services are already present; each journey remains disabled until its validation and confirmation UI is complete.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }
 

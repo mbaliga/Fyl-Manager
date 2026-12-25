@@ -39,3 +39,25 @@
 # constructor and would otherwise be free to strip or rename it.
 # ---------------------------------------------------------------------------
 -keep class io.github.mbaliga.fylz.storage.FylzFilesDocumentsProvider { *; }
+
+# ---------------------------------------------------------------------------
+# sshj (SFTP) -> Bouncy Castle
+#
+# The provider class is loaded by name (network/SshSecurity.kt) and registers each algorithm by the
+# name of a class in jcajce.provider, so R8 sees no use of any of them and would strip the lot. SFTP
+# would then work in debug builds and fail in every release build.
+# ---------------------------------------------------------------------------
+-keep class org.bouncycastle.jce.provider.BouncyCastleProvider { *; }
+-keep class org.bouncycastle.jcajce.provider.** { *; }
+-dontwarn javax.naming.**
+
+# ---------------------------------------------------------------------------
+# smbj -> mbassy
+#
+# smbj subscribes its connection to mbassy's bus, which finds the @Handler methods and builds its
+# dispatchers by reflection.
+# ---------------------------------------------------------------------------
+-keep class net.engio.mbassy.** { *; }
+-keepclassmembers class com.hierynomus.** {
+    @net.engio.mbassy.listener.Handler <methods>;
+}
