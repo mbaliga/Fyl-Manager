@@ -8,7 +8,9 @@ import { createRegistry } from "./plugins";
 
 const host = detectHost();
 const session = new Session(createRegistry(), host);
-session.setTheme(matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+let theme: "light" | "dark" = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+if (host instanceof StandaloneHost) try { const t = JSON.parse(localStorage.getItem("fylz.theme") ?? '""'); if (t === "light" || t === "dark") theme = t; } catch { /* keep the system's */ }
+session.setTheme(theme);
 
 // Test/dev hook (no effect on behaviour): lets e2e tests inspect state.
 (window as unknown as { __fv: unknown }).__fv = { session };
@@ -41,7 +43,9 @@ if (host instanceof FylzHost) {
 
 // ---- PWA: service worker (precaches everything) and share target
 if (host instanceof StandaloneHost && "serviceWorker" in navigator && location.protocol.startsWith("http") && !import.meta.env.DEV) {
-  navigator.serviceWorker.register("./sw.js").catch((e) => host.log("warn", "service worker registration failed", String(e)));
+  // It fetches the whole app (about 20 MB), so it waits until the page itself has everything it needs.
+  const register = () => setTimeout(() => navigator.serviceWorker.register("./sw.js").catch((e) => host.log("warn", "service worker registration failed", String(e))), 2000);
+  if (document.readyState === "complete") register(); else addEventListener("load", register, { once: true });
 }
 if (host instanceof StandaloneHost && new URLSearchParams(location.search).has("share")) {
   void (async () => {

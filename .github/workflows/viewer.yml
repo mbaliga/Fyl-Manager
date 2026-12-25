@@ -1,0 +1,82 @@
+name: Fylz online
+
+# The web app in viewer/. Runs only when it changes.
+on:
+  pull_request:
+    paths:
+      - 'viewer/**'
+      - '.github/workflows/viewer.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'viewer/**'
+      - '.github/workflows/viewer.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: viewer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Build, unit and browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: viewer
+    env:
+      # Chrome comes with the runner; only Safari's engine is downloaded.
+      PW_CHROMIUM: /usr/bin/google-chrome
+      PW_WEBKIT: '1'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: viewer/package-lock.json
+
+      - name: Install packages
+        run: npm ci
+
+      # Independent programs that check our zips, and make zips for us to open.
+      - name: Install 7-Zip and zip
+        run: which 7z zip unzip || (sudo apt-get update && sudo apt-get install -y p7zip-full zip unzip)
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build and check the size of the first load
+        run: npm run build
+
+      - name: Install the system libraries Safari's engine needs
+        # The package mirror sometimes stops answering in the middle of a download, so give up on it early and try again.
+        run: |
+          printf 'Acquire::Retries "4";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' | sudo tee /etc/apt/apt.conf.d/80-retries > /dev/null
+          for try in 1 2 3; do
+            sudo timeout -k 10 200 npx playwright install-deps webkit && exit 0
+            echo "Attempt $try did not finish"
+            sudo dpkg --configure -a || true
+          done
+          exit 1
+        timeout-minutes: 12
+
+      - name: Install Safari's engine
+        run: npx playwright install webkit
+        timeout-minutes: 8
+
+      - name: Browser tests
+        run: npx playwright test
+
+      - name: Print pictures of the screens when something failed
+        if: failure()
+        run: npx playwright test e2e/pictures.spec.ts --project=chromium --workers=1
+        env:
+          PICTURES: '1'

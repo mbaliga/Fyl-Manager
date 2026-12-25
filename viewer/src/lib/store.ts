@@ -24,6 +24,9 @@ export function createStore<T extends object>(initial: T): Store<T> {
 
 export function useStore<T>(store: Store<T>): T {
   const [s, setS] = useState(store.get());
-  useEffect(() => store.subscribe(setS), [store]);
+  useEffect(() => {
+    setS(store.get()); // it may have changed between the first render and this subscription
+    return store.subscribe(setS);
+  }, [store]);
   return s;
 }

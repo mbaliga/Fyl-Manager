@@ -25,7 +25,11 @@ Resume from here. Work lives in `viewer/`. Check: `npm run build && npm test && 
 - **STEP viewer** — `step` plugin (occt-import-js WASM in a worker; orbit/zoom/reset/wireframe, parts list with visibility/isolate, bbox in mm + triangle/part stats, progress + cancel, ViewerError fallbacks),
   `model/step` detection incl. header sniff, generated fixture `assembly.step` (`scripts/step-gen.ts`), unit tests `test/step.test.ts`, e2e `e2e/phase5.spec.ts`. LGPL-flagged, see DECISIONS 24–29.
 
+- **Fylz online** — the file manager around the viewer (`src/manager/`): places, browsing, operations with undo and bin, archives with AES-256, conversion, notes and tags.
+  Unit tests in `test/manager/`, browser tests in `e2e/manager.spec.ts` (Chrome, a phone profile, WebKit), screenshots in the CI log with `PICTURES=1` (`e2e/pictures.spec.ts`). CI: `.github/workflows/viewer.yml`. See DECISIONS 30–40.
+
 ## Next
+- Not tried on a real iPad or phone yet. A folder of many thousand files on a real disk has not been timed.
 - Nothing blocking. Ideas: HTML sandbox preview, RAR fixture, password-protected PDF/zip prompts, real-device validation of the Android bridge.
 - Phase 3 plugins (heic, sqlite, epub, 3d, raw, geo, ics/vcf, ipynb, eml/mbox, apk/jar).
 - Phase 4: PWA (manifest, service worker, launchQueue, share target), mock Fylz host page + e2e, docs, Kotlin stub.

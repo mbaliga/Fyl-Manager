@@ -9,7 +9,7 @@ export default defineConfig({
   retries: 0,
   workers: 2,
   reporter: [["list"]],
-  use: { baseURL: "http://localhost:4173", trace: "off", launchOptions },
+  use: { baseURL: "http://localhost:4173", trace: "off", actionTimeout: 15_000 },
   webServer: {
     command: "npm run preview",
     url: "http://localhost:4173",
@@ -19,5 +19,7 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"], launchOptions }, grepInvert: /@mobile/ },
     { name: "mobile", use: { ...devices["Pixel 7"], launchOptions }, grep: /@mobile/ },
+    // Safari's engine, for the parts an iPad uses. Needs `npx playwright install webkit`.
+    ...(process.env.PW_WEBKIT ? [{ name: "webkit", use: { ...devices["iPad Pro 11"] }, grep: /@shelf/ }] : []),
   ],
 });

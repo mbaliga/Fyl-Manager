@@ -32,6 +32,7 @@ body { background: var(--fv-bg); color: var(--fv-fg); font: 14px/1.45 var(--fv-f
 button, input, select { font: inherit; color: inherit; }
 .fv-app { display: flex; flex-direction: column; height: 100%; padding-bottom: env(safe-area-inset-bottom); }
 .fv-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--fv-gap); padding: 6px 10px; border-bottom: 1px solid var(--fv-border); background: var(--fv-bg-subtle); padding-top: max(6px, env(safe-area-inset-top)); }
+.fv-toolbar[hidden] { display: none; }
 .fv-title { font-weight: 600; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fv-dirty { color: var(--fv-warn); font-weight: 700; }
 .fv-spacer { flex: 1; }
