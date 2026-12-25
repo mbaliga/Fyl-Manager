@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.mbaliga.Fylz</id>
+  <name>Fylz</name>
+  <summary>Browse, copy, preview and pack your files</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <description>
+    <p>A calm file manager. It never overwrites a file by surprise, and everything you remove goes to the system trash.</p>
+    <ul>
+      <li>Copy, move, rename and search, with the pictures, text, PDF pages, sound and video in between shown in place.</li>
+      <li>Look inside ZIP, 7-Zip, RAR, TAR, ISO and other archives like folders, and take out only what you need.</li>
+      <li>Pack files into ZIP or TAR, with a password on a ZIP if you like.</li>
+    </ul>
+    <p>No account, no ads, and no connection to the internet.</p>
+  </description>
+  <url type="homepage">https://github.com/mbaliga/Fyl-Manager</url>
+  <developer id="io.github.mbaliga"><name>mbaliga</name></developer>
+  <launchable type="desktop-id">io.github.mbaliga.Fylz.desktop</launchable>
+  <provides><binary>fylz</binary></provides>
+  <categories><category>Utility</category><category>FileManager</category></categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.2.0" date="2026-12-23"/>
+  </releases>
+</component>

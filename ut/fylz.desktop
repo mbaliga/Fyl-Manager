@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Fylz
+Comment=Browse, copy, preview and pack your files
+Icon=fylz.png
+Exec=fylz
+Terminal=false
+Type=Application
+X-Lomiri-Touch=true
+X-Lomiri-Splash-Color=#fdfefd
+X-Ubuntu-Touch=true

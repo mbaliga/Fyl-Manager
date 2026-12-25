@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/fylz-sniff", "crates/fylz-files", "crates/fylz-ffi-c"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/mbaliga/Fyl-Manager"
+publish = false
+
+[profile.release]
+lto = true
+strip = "debuginfo"

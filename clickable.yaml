@@ -1,0 +1,23 @@
+# Fylz for Ubuntu Touch (Clickable 8.9 or newer). From the repository root:
+#   clickable build --arch arm64     the phone
+#   clickable desktop                a try on a computer
+# The Rust core is built inside Clickable's container by desktop/CMakeLists.txt.
+clickable_minimum_required: 8.9.0
+
+framework: ubuntu-touch-24.04-1.x
+builder: cmake
+src_dir: ${ROOT}/desktop
+
+build_args:
+  - -DFYLZ_QT=5
+  - -DFYLZ_CLICK=ON
+  - -DCMAKE_BUILD_TYPE=Release
+  - -DFYLZ_RUST_TARGET=${ARCH_RUST}
+  - -DCLICK_ARCH=${ARCH}
+  - -DCLICK_FRAMEWORK=${CLICK_FRAMEWORK}
+  - -DCLICK_POLICY=${APPARMOR_POLICY}
+
+dependencies_target:
+  - libssl-dev
+  - qtbase5-dev
+  - qtdeclarative5-dev

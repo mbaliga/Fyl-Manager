@@ -1,0 +1,15 @@
+{
+    "name": "fylz.mbaliga",
+    "title": "Fylz",
+    "description": "Browse, copy, preview and pack your files.",
+    "version": "@PROJECT_VERSION@",
+    "framework": "@CLICK_FRAMEWORK@",
+    "architecture": "@CLICK_ARCH@",
+    "maintainer": "mbaliga <mbaliga@users.noreply.github.com>",
+    "hooks": {
+        "fylz": {
+            "apparmor": "fylz.apparmor",
+            "desktop": "fylz.desktop"
+        }
+    }
+}

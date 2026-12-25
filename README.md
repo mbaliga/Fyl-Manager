@@ -4,6 +4,8 @@ Fylz is an open-source, local-first Android file workspace for phones, tablets, 
 
 > Status: **1.0.0-beta01 / pre-release**. Code-level v1 scope is implemented and automated debug/release validation is required on every pull request. Stable release remains blocked on recorded real-device/provider, accessibility and signed-upgrade acceptance.
 
+Versions for Ubuntu Touch, Linux, Windows, macOS, iPhone and iPad are in development: see [docs/PLATFORMS.md](docs/PLATFORMS.md).
+
 ## Implemented
 
 ### Workspace

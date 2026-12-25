@@ -1,0 +1,38 @@
+<RCC>
+    <qresource prefix="/qml">
+        <file>Choice.qml</file>
+        <file>Field.qml</file>
+        <file>FileIcon.qml</file>
+        <file>FolderDrop.qml</file>
+        <file>HandOver.qml</file>
+        <file>Header.qml</file>
+        <file>IconButton.qml</file>
+        <file>Key.qml</file>
+        <file>Label.qml</file>
+        <file>Main.qml</file>
+        <file>Pill.qml</file>
+        <file>Popup.qml</file>
+        <file>Preview.qml</file>
+        <file>PreviewMedia5.qml</file>
+        <file>PreviewMedia6.qml</file>
+        <file>PreviewNone.qml</file>
+        <file>PreviewPdf.qml</file>
+        <file>PreviewPicture.qml</file>
+        <file>PreviewText.qml</file>
+        <file>RowMouse.qml</file>
+        <file>Rows.qml</file>
+        <file>ScrollMark.qml</file>
+        <file>SelectionBar.qml</file>
+        <file>Sheet.qml</file>
+        <file>Sheets.qml</file>
+        <file>Sidebar.qml</file>
+        <file>Theme.qml</file>
+        <file>Tip.qml</file>
+        <file>Toast.qml</file>
+        <file>Transport.qml</file>
+        <file>qmldir</file>
+    </qresource>
+    <qresource prefix="/icons">
+        <file alias="fylz.png">../icons/fylz.png</file>
+    </qresource>
+</RCC>

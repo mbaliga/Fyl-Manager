@@ -1,0 +1,6 @@
+// The one place for the bundle identifier and the version of the iPhone and iPad app.
+FYLZ_BUNDLE_ID = com.asoc.fylz
+MARKETING_VERSION = 0.2.0
+CURRENT_PROJECT_VERSION = 1
+IPHONEOS_DEPLOYMENT_TARGET = 16.0
+// Signing is never set here: CI builds unsigned, a real archive takes the team from Xcode.

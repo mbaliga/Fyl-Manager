@@ -1,0 +1,16 @@
+[package]
+name = "fylz-ffi-c"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The C interface the Qt shell and the iOS app call the Fylz core through."
+
+[lib]
+name = "fylz_ffi_c"
+# `staticlib` is what the apps link; `lib` is what `cargo test` runs.
+crate-type = ["staticlib", "lib"]
+
+[dependencies]
+fylz-files = { path = "../fylz-files", version = "0.2.0" }
+serde_json = "1"

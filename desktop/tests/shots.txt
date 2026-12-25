@@ -1,0 +1,8 @@
+home
+phone-carry
+details
+menu
+ios-home
+ios-archive
+ios-unpacked
+ios-password

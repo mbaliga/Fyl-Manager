@@ -1,0 +1,21 @@
+[package]
+name = "fylz-files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The file work behind Fylz on Ubuntu Touch, Linux, Windows, macOS and iOS: listing, copy, move, trash and archives."
+
+[dependencies]
+fylz-sniff = { path = "../fylz-sniff", version = "0.2.0" }
+
+[target.'cfg(unix)'.dependencies]
+# `renameat2`/`renamex_np` (a rename that cannot replace an existing file), `getuid` and the local
+# time of a `.trashinfo` record.
+libc = "0.2"
+
+[build-dependencies]
+# Drives the CMake builds of the vendored C libraries (core/third_party), see build.rs.
+cmake = "0.1"
+# Compiles bzip2, which has no CMake build at its pinned tag.
+cc = "1"

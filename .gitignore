@@ -28,3 +28,13 @@ Thumbs.db
 
 # Temporary bootstrap payloads
 .bootstrap/
+
+# Apple/iOS (generated, never committed)
+/apple/Frameworks/
+/apple/*.xcodeproj
+/apple/FylzApp/Info.plist
+/apple/FylzKit/.build/
+
+# Rust and desktop builds
+/core/target/
+/dist/

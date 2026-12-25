@@ -1,0 +1,5 @@
+{
+    "policy_version": @CLICK_POLICY@,
+    "template": "unconfined",
+    "policy_groups": []
+}

@@ -1,0 +1,304 @@
+name: Platforms
+
+# Fylz beyond Android: the Rust core, one Qt shell for Ubuntu Touch, Linux, Windows and macOS, and
+# the SwiftUI app for iPhone and iPad. Every package is unsigned, and stays for 30 days
+# with the run that made it.
+
+on:
+  pull_request:
+    paths: &paths
+      - 'core/**'
+      - 'desktop/**'
+      - 'linux/**'
+      - 'ut/**'
+      - 'apple/**'
+      - 'clickable.yaml'
+      - '.github/workflows/platforms.yml'
+      - '.github/actions/core/**'
+  push:
+    branches: [main]
+    paths: *paths
+    tags: ['platforms-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  # One runner for everything that runs on Ubuntu: the steps share the core, and a step that fails
+  # does not hide what the next ones would have said.
+  linux:
+    name: Core, Qt 5 and Qt 6 shells, Linux packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/core
+        id: core
+      - name: Core format
+        if: ${{ !cancelled() }}
+        run: cargo fmt --all -- --check
+        working-directory: core
+      - name: Core lint
+        if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        working-directory: core
+      - name: Core tests
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked
+        working-directory: core
+      - name: Qt 5.15 and Qt 6
+        run: |
+          sudo apt-get install -yq --no-install-recommends \
+            qtbase5-dev qtdeclarative5-dev qtdeclarative5-dev-tools qml-module-qtquick2 \
+            qml-module-qtquick-window2 qml-module-qtmultimedia \
+            qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools \
+            qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml \
+            qml6-module-qtqml-workerscript qml6-module-qtmultimedia qt6-image-formats-plugins qt6-wayland \
+            libgl1-mesa-dev libxkbcommon-dev ninja-build file desktop-file-utils appstream fonts-ubuntu
+          sudo apt-get install -yq --no-install-recommends qt6-pdf-dev \
+            || echo '::warning::no Qt PDF module here: PDF pages open in the system viewer'
+      - name: Build the shell on Qt 5.15 (Ubuntu Touch)
+        id: qt5
+        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
+        run: |
+          cmake -S desktop -B build5 -G Ninja -DFYLZ_QT=5 -DFYLZ_TESTS=ON \
+            -DFYLZ_CORE_LIBRARY="${{ steps.core.outputs.library }}"
+          cmake --build build5 -- -k 0
+      - name: Read the QML as Qt 5 does
+        if: ${{ !cancelled() }}
+        run: /usr/lib/qt5/bin/qmllint desktop/qml/*.qml
+      - name: Drive the window on Qt 5.15
+        if: ${{ !cancelled() && steps.qt5.outcome == 'success' }}
+        env: { QT_QPA_PLATFORM: offscreen, QT_QUICK_BACKEND: software, FYLZ_SHOTS: /tmp/shots5 }
+        run: timeout 600 build5/fylz_window_test
+      - name: Build the shell on Qt 6
+        id: qt6
+        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
+        run: |
+          cmake -S desktop -B build -G Ninja -DFYLZ_QT=6 -DFYLZ_TESTS=ON -DCMAKE_INSTALL_PREFIX=/usr \
+            -DFYLZ_CORE_LIBRARY="${{ steps.core.outputs.library }}"
+          cmake --build build -- -k 0
+      - name: Drive the window on Qt 6
+        if: ${{ !cancelled() && steps.qt6.outcome == 'success' }}
+        env: { QT_QPA_PLATFORM: offscreen, QT_QUICK_BACKEND: software, FYLZ_SHOTS: /tmp/shots6 }
+        run: timeout 600 build/fylz_window_test
+      - name: Pictures of the window, for review
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: |
+          desktop/tests/print-shots.sh /tmp/shots5 qt5
+          desktop/tests/print-shots.sh /tmp/shots6 qt6
+      - name: Store metadata
+        if: ${{ !cancelled() }}
+        run: linux/packaging/check-metadata.sh
+      - name: Make, install and start the .deb
+        if: ${{ !cancelled() && steps.qt6.outcome == 'success' }}
+        run: |
+          linux/packaging/build-deb.sh build dist
+          dpkg-deb -I dist/*.deb
+          sudo apt-get install -yq ./dist/*.deb
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 60 fylz --check /usr/share
+          sudo apt-get remove -yq fylz
+      - name: Make and start the AppImage
+        if: ${{ !cancelled() && steps.qt6.outcome == 'success' }}
+        run: |
+          linux/packaging/build-appimage.sh build dist
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+            timeout 120 dist/*.AppImage --check /usr/share
+      - name: Keep the packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: fylz-linux-x86_64, path: dist/*, retention-days: 30, if-no-files-found: error }
+
+  click:
+    name: Click package for the phone (arm64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: C libraries
+        run: git submodule update --init --depth 1 core/third_party/{libarchive,zlib,bzip2,xz,zstd,lz4}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with: { python-version: '3.12' }
+      - run: pip install clickable-ut==8.10.0
+      - name: Build
+        # The review is a step of its own below, which knows what to expect.
+        env: { CLICKABLE_SKIP_REVIEW: '1' }
+        run: clickable build --arch arm64 || test -n "$(find build -name '*.click')"
+      - name: What is in it
+        run: |
+          click="$(find build -name '*.click' | head -n1)"
+          test -n "$click"
+          mkdir -p click && cp "$click" click/
+          dpkg-deb -c "$click"
+          dpkg-deb -x "$click" /tmp/click
+          file /tmp/click/fylz
+          file /tmp/click/fylz | grep -q 'ARM aarch64'
+          readelf -d /tmp/click/fylz | grep NEEDED
+          readelf -V /tmp/click/fylz | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1
+      - name: Review
+        # A file manager reaches the user's files only without confinement, as the system's own one
+        # does. The OpenStore lets that through after a person has looked, and click-review says so;
+        # it must have nothing else to say.
+        run: ut/review.sh click/*.click
+      - name: Keep the package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: fylz-ubuntu-touch-arm64, path: click/*, retention-days: 30, if-no-files-found: error }
+
+  windows:
+    name: Windows shell and installer
+    runs-on: windows-2022
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/core
+        id: core
+      - name: Core tests
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked
+        working-directory: core
+      - &aqt
+        name: Qt ${{ env.QT }}
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          pip install aqtinstall
+          case "$RUNNER_OS" in
+            Windows) set -- windows desktop "$QT" win64_msvc2019_64 ;;
+            macOS) set -- mac desktop "$QT" clang_64 ;;
+          esac
+          python -m aqt install-qt "$@" -m qtpdf qtmultimedia qtimageformats --outputdir "$RUNNER_TEMP/qt"
+          prefix="$(ls -d "$RUNNER_TEMP/qt/$QT"/*/ | head -n1)"
+          prefix="${prefix%/}"
+          if [ "$RUNNER_OS" = Windows ]; then prefix="$(cygpath -m "$prefix")"; fi
+          echo "QT_PREFIX=$prefix" >> "$GITHUB_ENV"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+      - name: Build
+        id: build
+        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
+        shell: bash
+        run: |
+          cmake -S desktop -B build -A x64 -DFYLZ_QT=6 -DFYLZ_TESTS=ON -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
+            -DFYLZ_CORE_LIBRARY="${{ steps.core.outputs.library }}"
+          cmake --build build --config Release
+      - name: Drive the window
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        env: { QT_QPA_PLATFORM: offscreen, QT_QUICK_BACKEND: software, QT_FORCE_STDERR_LOGGING: 1, QT_QPA_FONTDIR: 'C:\Windows\Fonts', FYLZ_SHOTS: shots }
+        run: build/Release/fylz_window_test.exe
+      - name: Pictures of the window, for review
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        shell: bash
+        run: desktop/tests/print-shots.sh shots windows
+      - name: Make, install and start the installer
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force app, dist | Out-Null
+          Copy-Item build/Release/fylz.exe app/
+          windeployqt --release --no-compiler-runtime --qmldir desktop/qml --no-translations app/fylz.exe
+          # The Visual C++ runtime beside the program: a new PC does not have it, this runner does.
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
+          Copy-Item "$($crt.FullName)\*.dll" app/
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            if (-not (Test-Path "app/$dll")) { "$dll is missing"; exit 1 }
+          }
+          $version = (Select-String -Path desktop/CMakeLists.txt -Pattern '^project\(fylz VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$version" "/DSource=$PWD\app" "/DOut=$PWD\dist" desktop\windows\fylz.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $setup = Get-Item dist\*.exe
+          "{0} {1:N1} MB" -f $setup.Name, ($setup.Length / 1MB)
+          Start-Process -Wait $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$env:RUNNER_TEMP\installed"
+          # Without Qt on the path: only what the installer brought may be used.
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $run = Start-Process -PassThru -Wait "$env:RUNNER_TEMP\installed\fylz.exe" -ArgumentList '--check', 'C:\Windows'
+          "exit code $($run.ExitCode)"
+          if ($run.ExitCode -ne 0) { exit 1 }
+      - name: Keep the installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: fylz-windows-x64, path: dist/*, retention-days: 30, if-no-files-found: error }
+    env:
+      QT: '6.7.3'
+
+  # Both Apple products on one runner: Macs are the scarcest.
+  apple:
+    name: macOS app, iPhone and iPad app
+    runs-on: macos-15
+    timeout-minutes: 110
+    env:
+      QT: '6.7.3'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/core
+        id: core
+        with: { build: 'false' }
+      - name: Core tests on macOS
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked
+        working-directory: core
+      - name: Core for the simulator and the device
+        id: xcframework
+        if: ${{ !cancelled() }}
+        run: apple/scripts/build-xcframework.sh
+      - name: Swift tests
+        if: ${{ !cancelled() }}
+        run: swift test
+        working-directory: apple/FylzKit
+      - name: Test the app in the iPhone simulator
+        if: ${{ !cancelled() && steps.xcframework.outcome == 'success' }}
+        run: apple/scripts/test-app.sh
+      - name: Pictures of the app, for review
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: desktop/tests/print-shots.sh /tmp/fylz-shots ios
+      - name: Build for a device, unsigned
+        if: ${{ !cancelled() && steps.xcframework.outcome == 'success' }}
+        run: apple/scripts/build-device.sh
+      - name: Core for both kinds of Mac
+        id: universal
+        if: ${{ !cancelled() }}
+        env: { MACOSX_DEPLOYMENT_TARGET: '11.0' }
+        working-directory: core
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --package fylz-ffi-c --target "$target"
+          done
+          lipo -create -output target/libfylz_ffi_c_universal.a \
+            target/{aarch64,x86_64}-apple-darwin/release/libfylz_ffi_c.a
+          lipo -info target/libfylz_ffi_c_universal.a
+      - *aqt
+      - name: Build the Mac app
+        id: mac
+        if: ${{ !cancelled() && steps.universal.outcome == 'success' }}
+        run: |
+          cmake -S desktop -B build -DFYLZ_QT=6 -DFYLZ_TESTS=ON -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
+            -DCMAKE_OSX_ARCHITECTURES='arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DFYLZ_CORE_LIBRARY="$PWD/core/target/libfylz_ffi_c_universal.a"
+          cmake --build build --parallel -- -k
+      - name: Drive the window
+        if: ${{ !cancelled() && steps.mac.outcome == 'success' }}
+        env: { QT_QPA_PLATFORM: offscreen, QT_QUICK_BACKEND: software, FYLZ_SHOTS: /tmp/shots-mac }
+        run: build/fylz_window_test
+      - name: Pictures of the window, for review
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: desktop/tests/print-shots.sh /tmp/shots-mac mac
+      - name: Make the disk image and start the app from it
+        if: ${{ !cancelled() && steps.mac.outcome == 'success' }}
+        run: |
+          desktop/macos/build-dmg.sh build dist
+          ls -la dist
+          hdiutil attach -nobrowse -mountpoint /tmp/fylz-dmg dist/*.dmg
+          # Without the Qt it was built with: only what is in the bundle may be used.
+          mv "$RUNNER_TEMP/qt" "$RUNNER_TEMP/qt-away"
+          /tmp/fylz-dmg/Fylz.app/Contents/MacOS/Fylz --check /usr/share
+          hdiutil detach /tmp/fylz-dmg
+      - name: Keep the disk image and the simulator app
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: fylz-apple, path: 'dist/*', retention-days: 30, if-no-files-found: error }
