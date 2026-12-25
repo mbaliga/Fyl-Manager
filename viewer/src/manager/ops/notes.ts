@@ -6,10 +6,18 @@ export interface Note { note?: string; tags?: string[] }
 type Sheet = Record<string, Note>;
 
 export async function readNotes(vol: Volume, dir: string): Promise<Sheet> {
+  try { return await sheet(vol, dir); } catch { return {}; }
+}
+
+/** For changing notes: notes that are there but can't be read must stop the change, or it would write over all of them. */
+async function sheet(vol: Volume, dir: string): Promise<Sheet> {
+  const p = join(dir, NOTES_FILE);
+  if (!(await vol.stat(p))) return {};
   try {
-    const j = JSON.parse(await (await vol.file(join(dir, NOTES_FILE))).text()) as { files?: Sheet };
-    return j.files && typeof j.files === "object" ? j.files : {};
-  } catch { return {}; }
+    const j = JSON.parse(await (await vol.file(p)).text()) as { files?: Sheet };
+    if (j.files && typeof j.files === "object") return j.files;
+  } catch { /* said below */ }
+  throw new Error("The notes in this folder can't be read, so nothing was changed");
 }
 
 async function writeNotes(vol: Volume, dir: string, s: Sheet): Promise<void> {
@@ -21,7 +29,7 @@ async function writeNotes(vol: Volume, dir: string, s: Sheet): Promise<void> {
 }
 
 export async function setNote(vol: Volume, path: string, n: Note): Promise<void> {
-  const dir = parentOf(path), s = await readNotes(vol, dir);
+  const dir = parentOf(path), s = await sheet(vol, dir);
   const clean: Note = {};
   if (n.note?.trim()) clean.note = n.note.trim();
   if (n.tags?.length) clean.tags = [...new Set(n.tags.map((t) => t.trim().replace(/^#/, "")).filter(Boolean))];

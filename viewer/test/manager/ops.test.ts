@@ -195,6 +195,13 @@ describe("recycle bin", () => {
 });
 
 describe("notes", () => {
+  it("a notes file that can't be read is left alone, not written over", async () => {
+    const v = mem();
+    await put(v, "a.txt"); await put(v, ".fylz-notes.json", '{"fylz":1,"files":{"b.txt":{"no');
+    await expect(setNote(v, "a.txt", { note: "new" })).rejects.toThrow("can't be read");
+    expect((await dump(v, "", true))[".fylz-notes.json"]).toBe('{"fylz":1,"files":{"b.txt":{"no');
+    expect(await readNotes(v, "")).toEqual({});
+  });
   it("follow a file when it is renamed, moved or copied, and leave no empty sheet behind", async () => {
     const v = await setup();
     await setNote(v, "one.txt", { note: " hello ", tags: ["#work", "work", ""] });
